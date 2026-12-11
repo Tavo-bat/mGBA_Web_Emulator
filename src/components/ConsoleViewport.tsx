@@ -14,10 +14,10 @@ import {
   Keyboard,
   ExternalLink,
   SlidersHorizontal,
-  Sparkles,
   Copy,
   Check,
   ShieldAlert,
+  Wand2,
 } from 'lucide-react';
 import type { IsolationState, PointerButtonBindings } from '../types/emulator';
 import type { DirectionKey, DirectionPadMode } from './TouchDirectionPad';
@@ -33,8 +33,9 @@ interface ConsoleViewportProps {
   isPaused: boolean;
   romLoaded: boolean;
   isFullscreen: boolean;
-  isLandscapeTouchFullscreen: boolean;
+  isLandscapeHandheld: boolean;
   shouldShowTouchControls: boolean;
+  touchControlsOpacity: number;
   isTouchOrMobile: boolean;
   isAnyModalOpen: boolean;
   isCanvasFocused: boolean;
@@ -47,18 +48,21 @@ interface ConsoleViewportProps {
   useLcdGrid: boolean;
   filterStyleClass: string;
   directionPadMode: DirectionPadMode;
+  gamepadConnected: string | null;
+  gamepadShortName: string | null;
+  activeCheatsCount: number;
   onCanvasFocusChange: (focused: boolean) => void;
   onDragOver: (e: React.DragEvent) => void;
   onDragLeave: (e: React.DragEvent) => void;
   onDrop: (e: React.DragEvent) => void;
   onInitEmulator: () => void;
   onOpenRomPicker: () => void;
-  onLoadDemoRom: () => void;
   onToggleMute: () => void;
   onToggleDirectionPadMode: () => void;
   onToggleTouchControls: () => void;
   onToggleFullscreen: () => void;
   onOpenMobileOptions: () => void;
+  onOpenCheats: () => void;
   onDirectionPress: (dir: DirectionKey) => void;
   onDirectionUnpress: (dir: DirectionKey) => void;
   onHaptic: () => void;
@@ -78,8 +82,9 @@ export const ConsoleViewport: React.FC<ConsoleViewportProps> = ({
   isPaused,
   romLoaded,
   isFullscreen,
-  isLandscapeTouchFullscreen,
+  isLandscapeHandheld,
   shouldShowTouchControls,
+  touchControlsOpacity,
   isTouchOrMobile,
   isAnyModalOpen,
   isCanvasFocused,
@@ -92,18 +97,21 @@ export const ConsoleViewport: React.FC<ConsoleViewportProps> = ({
   useLcdGrid,
   filterStyleClass,
   directionPadMode,
+  gamepadConnected,
+  gamepadShortName,
+  activeCheatsCount,
   onCanvasFocusChange,
   onDragOver,
   onDragLeave,
   onDrop,
   onInitEmulator,
   onOpenRomPicker,
-  onLoadDemoRom,
   onToggleMute,
   onToggleDirectionPadMode,
   onToggleTouchControls,
   onToggleFullscreen,
   onOpenMobileOptions,
+  onOpenCheats,
   onDirectionPress,
   onDirectionUnpress,
   onHaptic,
@@ -114,6 +122,7 @@ export const ConsoleViewport: React.FC<ConsoleViewportProps> = ({
 }) => {
   const [copiedLink, setCopiedLink] = useState(false);
   const isIsolated = isolationState === 'isolated';
+  const useHandheldOverlayLayout = romLoaded && isLandscapeHandheld;
 
   const handleCopyUrl = async () => {
     try {
@@ -125,6 +134,10 @@ export const ConsoleViewport: React.FC<ConsoleViewportProps> = ({
     }
   };
 
+  // En móvil (< 768px) cuando los controles táctiles ya muestran Rebobinar/Acelerar,
+  // ocultamos los duplicados en la barra del visor.
+  const duplicateTransportClass = shouldShowTouchControls ? 'hidden md:flex' : 'flex';
+
   return (
     <div
       ref={containerRef}
@@ -132,29 +145,35 @@ export const ConsoleViewport: React.FC<ConsoleViewportProps> = ({
       onDragLeave={isIsolated ? onDragLeave : undefined}
       onDrop={isIsolated ? onDrop : undefined}
       className={
-        isFullscreen
-          ? 'w-screen h-[100dvh] bg-[#0a0c10] flex flex-col items-center justify-between px-2.5 pt-2 pb-3 sm:p-4 overflow-hidden select-none touch-none'
-          : `w-full flex flex-col items-center gap-2.5 sm:gap-4 ${
-              romLoaded && shouldShowTouchControls ? 'flex-1 min-h-0 justify-between md:flex-none md:justify-start' : ''
-            }`
+        useHandheldOverlayLayout
+          ? 'relative w-screen h-[100dvh] bg-[#07090d] flex items-center justify-center overflow-hidden select-none touch-none'
+          : isFullscreen
+            ? 'relative w-screen h-[100dvh] bg-[#0a0c10] flex flex-col items-center justify-between px-2.5 pt-2 pb-3 sm:p-4 overflow-hidden select-none touch-none'
+            : `w-full flex flex-col items-center gap-2.5 sm:gap-4 ${
+                romLoaded && shouldShowTouchControls
+                  ? 'flex-1 min-h-0 justify-between md:flex-none md:justify-start'
+                  : ''
+              }`
       }
     >
       <div
         className={
-          isLandscapeTouchFullscreen
-            ? 'w-full flex-1 min-h-0 flex flex-row items-center justify-between gap-2'
+          useHandheldOverlayLayout
+            ? 'relative w-full h-full flex items-center justify-center'
             : isFullscreen
               ? 'w-full flex-1 min-h-0 flex flex-col items-center justify-between gap-2'
               : `w-full flex flex-col items-center gap-2.5 sm:gap-4 ${
-                  romLoaded && shouldShowTouchControls ? 'flex-1 min-h-0 justify-between md:flex-none' : ''
+                  romLoaded && shouldShowTouchControls
+                    ? 'flex-1 min-h-0 justify-between md:flex-none'
+                    : ''
                 }`
         }
       >
         {/* Gabinete de pantalla (siempre primer hijo para nunca desmontar el <canvas>) */}
         <div
           className={
-            isLandscapeTouchFullscreen
-              ? 'order-2 flex-1 min-w-0 h-full flex flex-col items-center justify-center gap-1.5'
+            useHandheldOverlayLayout
+              ? 'relative w-full h-full flex items-center justify-center'
               : isFullscreen
                 ? `w-full flex flex-col items-center justify-center ${
                     shouldShowTouchControls ? 'shrink-0' : 'flex-1 min-h-0'
@@ -162,13 +181,17 @@ export const ConsoleViewport: React.FC<ConsoleViewportProps> = ({
                 : 'w-full relative flex flex-col items-center rounded-2xl bg-[#161920] border border-gray-800/90 p-2 sm:p-4 shadow-2xl shadow-purple-950/15 focus-within:ring-2 focus-within:ring-purple-500/40 shrink-0'
           }
         >
-          {/* Barra superior de la pantalla */}
+          {/* Barra superior de la pantalla (píldora flotante ultracompacta en modo horizontal portátil) */}
           <div
-            className={`w-full flex items-center justify-between gap-2 border-b border-gray-800/60 font-mono text-xs text-gray-500 ${
-              isFullscreen ? 'pb-1.5 mb-1.5 max-w-5xl' : 'pb-2 mb-2'
-            }`}
+            className={
+              useHandheldOverlayLayout
+                ? 'absolute top-1.5 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-gray-950/75 border border-white/15 backdrop-blur-md shadow-xl font-mono text-[10px] text-gray-300 max-w-[92vw]'
+                : `w-full flex items-center justify-between gap-2 border-b border-gray-800/60 font-mono text-xs text-gray-500 ${
+                    isFullscreen ? 'pb-1.5 mb-1.5 max-w-5xl' : 'pb-2 mb-2'
+                  }`
+            }
           >
-            <div className="flex items-center gap-2 min-w-0">
+            <div className="flex items-center gap-1.5 min-w-0">
               <span
                 className={`block w-2 h-2 rounded-full shrink-0 ${
                   !isIsolated
@@ -182,21 +205,34 @@ export const ConsoleViewport: React.FC<ConsoleViewportProps> = ({
                           : 'bg-gray-500'
                 }`}
               />
-              <span className="text-[10px] tracking-wider text-gray-400 truncate">
-                {!isIsolated
-                  ? 'AISLAMIENTO REQUERIDO'
-                  : isRunning && !isPaused
-                    ? isRewinding
-                      ? 'REBOBINANDO'
-                      : isTurboActive
-                        ? 'TURBO'
-                        : 'EN JUEGO'
-                    : isPaused
-                      ? 'PAUSA'
-                      : emulatorReady
-                        ? 'LISTO'
-                        : 'INICIANDO'}
-              </span>
+              {!useHandheldOverlayLayout && (
+                <span className="text-[10px] tracking-wider text-gray-400 truncate">
+                  {!isIsolated
+                    ? 'AISLAMIENTO REQUERIDO'
+                    : isRunning && !isPaused
+                      ? isRewinding
+                        ? 'REBOBINANDO'
+                        : isTurboActive
+                          ? 'TURBO'
+                          : 'EN JUEGO'
+                      : isPaused
+                        ? 'PAUSA'
+                        : emulatorReady
+                          ? 'LISTO'
+                          : 'INICIANDO'}
+                </span>
+              )}
+
+              {/* Insignia discreta de mando físico conectado */}
+              {gamepadShortName && isIsolated && (
+                <span
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-emerald-950/70 border border-emerald-500/35 text-emerald-300 text-[10px] font-medium shrink-0"
+                  title={`Mando físico conectado: ${gamepadConnected ?? gamepadShortName}`}
+                >
+                  <Gamepad2 size={11} className="text-emerald-400 shrink-0" />
+                  <span className="hidden xs:inline max-w-[90px] truncate">{gamepadShortName}</span>
+                </span>
+              )}
             </div>
 
             <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
@@ -205,8 +241,8 @@ export const ConsoleViewport: React.FC<ConsoleViewportProps> = ({
                   <button
                     type="button"
                     onClick={onToggleMute}
-                    className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-gray-800/80 transition-colors cursor-pointer"
-                    title={isMuted ? 'Activar sonido (M)' : 'Silenciar (M)'}
+                    className="p-1.5 rounded-lg text-gray-300 hover:text-white hover:bg-gray-800/80 transition-colors cursor-pointer"
+                    title={isMuted ? 'Activar sonido' : 'Silenciar'}
                     aria-label={isMuted ? 'Activar sonido' : 'Silenciar'}
                   >
                     {isMuted || volume === 0 ? (
@@ -216,33 +252,37 @@ export const ConsoleViewport: React.FC<ConsoleViewportProps> = ({
                     )}
                   </button>
 
-                  <button
-                    type="button"
-                    {...bindRewindPointer}
-                    className={`px-2 py-1 rounded-lg text-[10px] font-mono flex items-center gap-1 transition-colors cursor-pointer touch-none select-none ${
-                      isRewinding
-                        ? 'bg-amber-600 text-white'
-                        : 'bg-gray-800 hover:bg-gray-700 text-gray-300'
-                    }`}
-                    title="Mantén presionado para rebobinar (Tecla R)"
-                  >
-                    <Rewind size={11} />
-                    <span className="hidden sm:inline">Rebobinar</span>
-                  </button>
+                  {!useHandheldOverlayLayout && (
+                    <>
+                      <button
+                        type="button"
+                        {...bindRewindPointer}
+                        className={`${duplicateTransportClass} px-2 py-1 rounded-lg text-[10px] font-mono items-center gap-1 transition-colors cursor-pointer touch-none select-none ${
+                          isRewinding
+                            ? 'bg-amber-600 text-white'
+                            : 'bg-gray-800 hover:bg-gray-700 text-gray-300'
+                        }`}
+                        title="Mantén presionado para rebobinar (Tecla R)"
+                      >
+                        <Rewind size={11} />
+                        <span className="hidden sm:inline">Rebobinar</span>
+                      </button>
 
-                  <button
-                    type="button"
-                    {...bindFastForwardPointer}
-                    className={`px-2 py-1 rounded-lg text-[10px] font-mono flex items-center gap-1 transition-colors cursor-pointer touch-none select-none ${
-                      isTurboActive
-                        ? 'bg-purple-600 text-white'
-                        : 'bg-gray-800 hover:bg-gray-700 text-purple-300'
-                    }`}
-                    title="Mantén presionado para acelerar (Tecla Espacio)"
-                  >
-                    <FastForward size={11} />
-                    <span className="hidden sm:inline">Acelerar</span>
-                  </button>
+                      <button
+                        type="button"
+                        {...bindFastForwardPointer}
+                        className={`${duplicateTransportClass} px-2 py-1 rounded-lg text-[10px] font-mono items-center gap-1 transition-colors cursor-pointer touch-none select-none ${
+                          isTurboActive
+                            ? 'bg-purple-600 text-white'
+                            : 'bg-gray-800 hover:bg-gray-700 text-purple-300'
+                        }`}
+                        title="Mantén presionado para acelerar (Tecla Espacio)"
+                      >
+                        <FastForward size={11} />
+                        <span className="hidden sm:inline">Acelerar</span>
+                      </button>
+                    </>
+                  )}
 
                   {shouldShowTouchControls && (
                     <button
@@ -260,20 +300,22 @@ export const ConsoleViewport: React.FC<ConsoleViewportProps> = ({
                       }
                     >
                       <Compass size={11} />
-                      <span className="hidden xs:inline">
-                        {directionPadMode === 'joystick' ? 'Joystick' : 'Cruceta'}
-                      </span>
+                      {!useHandheldOverlayLayout && (
+                        <span className="hidden xs:inline">
+                          {directionPadMode === 'joystick' ? 'Joystick' : 'Cruceta'}
+                        </span>
+                      )}
                     </button>
                   )}
 
-                  {isTouchOrMobile && (
+                  {(isTouchOrMobile || Boolean(gamepadConnected)) && (
                     <button
                       type="button"
                       onClick={onToggleTouchControls}
                       className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
                         shouldShowTouchControls
                           ? 'text-purple-400 hover:text-purple-300 hover:bg-gray-800/80'
-                          : 'text-gray-500 hover:text-gray-300 hover:bg-gray-800/80'
+                          : 'text-gray-400 hover:text-gray-200 hover:bg-gray-800/80'
                       }`}
                       title={
                         shouldShowTouchControls
@@ -286,23 +328,45 @@ export const ConsoleViewport: React.FC<ConsoleViewportProps> = ({
                     </button>
                   )}
 
-                  {/* Botón de Opciones compacto para móvil/tablet (< lg) */}
-                  {!isFullscreen && (
+                  {/* Acceso rápido a Cheats en pantalla completa o modo portátil horizontal */}
+                  {(isFullscreen || useHandheldOverlayLayout) && (
                     <button
                       type="button"
-                      onClick={onOpenMobileOptions}
-                      className="lg:hidden px-2 py-1 rounded-lg bg-gray-800 hover:bg-gray-700 border border-gray-700/80 text-gray-200 text-[10px] font-semibold flex items-center gap-1 cursor-pointer transition-colors"
-                      title="Abrir opciones de emulación, guardados y video"
+                      onClick={onOpenCheats}
+                      className={`px-2 py-1 rounded-lg border text-[10px] font-semibold flex items-center gap-1 cursor-pointer transition-colors ${
+                        activeCheatsCount > 0
+                          ? 'bg-purple-950/75 border-purple-500/50 text-purple-200'
+                          : 'bg-gray-800/90 hover:bg-gray-700 border-gray-700/80 text-purple-300'
+                      }`}
+                      title="Abrir gestor de Cheats"
                     >
-                      <SlidersHorizontal size={11} className="text-purple-400" />
-                      <span>Opciones</span>
+                      <Wand2 size={11} className="text-purple-400" />
+                      <span className="hidden xs:inline">Cheats</span>
+                      {activeCheatsCount > 0 && (
+                        <span className="font-mono text-[9px] tabular-nums">
+                          ({activeCheatsCount})
+                        </span>
+                      )}
                     </button>
                   )}
+
+                  {/* Botón de Opciones visible en móvil/tablet SIEMPRE y también en fullscreen */}
+                  <button
+                    type="button"
+                    onClick={onOpenMobileOptions}
+                    className={`${
+                      isFullscreen || useHandheldOverlayLayout ? 'flex' : 'flex lg:hidden'
+                    } px-2 py-1 rounded-lg bg-gray-800/90 hover:bg-gray-700 border border-gray-700/80 text-gray-100 text-[10px] font-semibold items-center gap-1 cursor-pointer transition-colors`}
+                    title="Abrir opciones de emulación, guardados y video"
+                  >
+                    <SlidersHorizontal size={11} className="text-purple-400" />
+                    <span>Opciones</span>
+                  </button>
 
                   <button
                     type="button"
                     onClick={onToggleFullscreen}
-                    className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-gray-800/80 transition-colors cursor-pointer"
+                    className="p-1.5 rounded-lg text-gray-300 hover:text-white hover:bg-gray-800/80 transition-colors cursor-pointer"
                     title="Pantalla completa (F)"
                     aria-label={isFullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'}
                   >
@@ -315,16 +379,16 @@ export const ConsoleViewport: React.FC<ConsoleViewportProps> = ({
 
           {/* Contenedor del Canvas 3:2 */}
           <div
-            className={`relative aspect-[3/2] rounded-lg overflow-hidden bg-black shadow-[inset_0_0_15px_rgba(0,0,0,0.9)] border border-gray-900 group ${
-              isLandscapeTouchFullscreen
-                ? 'w-full max-w-[min(100%,calc((100dvh-58px)*1.5))] max-h-[calc(100dvh-58px)]'
+            className={`relative aspect-[3/2] overflow-hidden bg-black shadow-[inset_0_0_15px_rgba(0,0,0,0.9)] border border-gray-900 group ${
+              useHandheldOverlayLayout
+                ? 'h-[100dvh] max-h-[100dvh] w-auto max-w-[min(100vw,calc(100dvh*1.5))] rounded-none sm:rounded-lg border-y-0'
                 : isFullscreen
                   ? shouldShowTouchControls
-                    ? 'w-full max-w-[min(100%,calc(45dvh*1.5))] max-h-[45dvh]'
-                    : 'w-full max-w-[min(100%,calc((100dvh-64px)*1.5))] max-h-[calc(100dvh-64px)]'
+                    ? 'w-full rounded-lg max-w-[min(100%,calc(45dvh*1.5))] max-h-[45dvh]'
+                    : 'w-full rounded-lg max-w-[min(100%,calc((100dvh-64px)*1.5))] max-h-[calc(100dvh-64px)]'
                   : romLoaded && shouldShowTouchControls
-                    ? 'w-full max-h-[40dvh] sm:max-h-[460px]'
-                    : 'w-full min-h-[240px] sm:min-h-[300px] max-h-[480px]'
+                    ? 'w-full rounded-lg max-h-[40dvh] sm:max-h-[460px]'
+                    : 'w-full rounded-lg min-h-[240px] sm:min-h-[300px] max-h-[480px]'
             }`}
           >
             {/* Canvas Principal mGBA */}
@@ -527,26 +591,18 @@ export const ConsoleViewport: React.FC<ConsoleViewportProps> = ({
                   <p className="text-[11px] font-mono text-gray-500">
                     ROMs: .gba · .gbc · .gb · .zip &nbsp;|&nbsp; Parches: .ips · .bps · .ups
                   </p>
-
-                  <button
-                    type="button"
-                    onClick={onLoadDemoRom}
-                    className="mt-0.5 text-xs text-gray-400 hover:text-amber-300 transition-colors inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Sparkles size={13} className="text-amber-400/80" />
-                    <span>¿Sin archivos a mano? Probar Demo Homebrew</span>
-                  </button>
                 </div>
               </div>
             )}
           </div>
         </div>
 
-        {/* Controles táctiles integrados dentro de containerRef para mantenerse en pantalla completa */}
+        {/* Controles táctiles integrados dentro de containerRef para mantenerse en pantalla completa y modo portátil */}
         {romLoaded && shouldShowTouchControls && (
           <MobileControls
-            layout={isLandscapeTouchFullscreen ? 'landscape-fullscreen' : 'portrait'}
+            layout={useHandheldOverlayLayout ? 'landscape-handheld' : 'portrait'}
             isFullscreen={isFullscreen}
+            opacity={touchControlsOpacity}
             directionPadMode={directionPadMode}
             isRewinding={isRewinding}
             isTurboActive={isTurboActive}

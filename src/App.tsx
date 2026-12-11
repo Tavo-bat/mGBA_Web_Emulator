@@ -1,4 +1,5 @@
 import React, { useRef, useState, useEffect, useCallback, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { SlidersHorizontal, X } from 'lucide-react';
 import { useMgbaCore } from './hooks/useMgbaCore';
 import { useDisplayAudio } from './hooks/useDisplayAudio';
@@ -9,6 +10,7 @@ import { ConsoleViewport } from './components/ConsoleViewport';
 import { ControlPanel } from './components/ControlPanel';
 import { ShortcutsModal } from './components/ShortcutsModal';
 import { CheatsModal } from './components/CheatsModal';
+import { RecentGamesList, RecentGamesModal } from './components/RecentGamesList';
 import type { DirectionKey } from './components/TouchDirectionPad';
 import type { PointerButtonBindings } from './types/emulator';
 
@@ -21,9 +23,15 @@ function detectTouchOrMobileViewport(): boolean {
   );
 }
 
-function detectLandscapeViewport(): boolean {
-  if (typeof window === 'undefined') return false;
-  return window.innerWidth > window.innerHeight;
+function detectViewportMetrics() {
+  if (typeof window === 'undefined') {
+    return { isLandscape: false, height: 800, isSmallWidth: false };
+  }
+  return {
+    isLandscape: window.innerWidth > window.innerHeight,
+    height: window.innerHeight,
+    isSmallWidth: window.innerWidth < 768,
+  };
 }
 
 export function App() {
@@ -38,21 +46,25 @@ export function App() {
   const [isTouchOrMobile, setIsTouchOrMobile] = useState<boolean>(() =>
     detectTouchOrMobileViewport()
   );
-  const [isLandscapeViewport, setIsLandscapeViewport] = useState<boolean>(() =>
-    detectLandscapeViewport()
-  );
+  const [viewportMetrics, setViewportMetrics] = useState(() => detectViewportMetrics());
   const [forceShowTouchControls, setForceShowTouchControls] = useState(false);
   const [hideTouchControlsOnMobile, setHideTouchControlsOnMobile] = useState(false);
+  const [touchOverrideWhileGamepad, setTouchOverrideWhileGamepad] = useState<boolean | null>(null);
 
   const [isCanvasFocused, setIsCanvasFocused] = useState(true);
   const [isDragging, setIsDragging] = useState(false);
   const [showControlsModal, setShowControlsModal] = useState(false);
   const [showCheatsModal, setShowCheatsModal] = useState(false);
   const [showMobileOptions, setShowMobileOptions] = useState(false);
+  const [showRecentModal, setShowRecentModal] = useState(false);
   const [showPwaModal, setShowPwaModal] = useState(false);
 
   const isAnyModalOpen =
-    showCheatsModal || showControlsModal || showMobileOptions || showPwaModal;
+    showCheatsModal ||
+    showControlsModal ||
+    showMobileOptions ||
+    showRecentModal ||
+    showPwaModal;
 
   const handleCanvasFocusRequested = useCallback(() => {
     canvasRef.current?.focus();
@@ -71,7 +83,7 @@ export function App() {
     showStatus: core.showStatus,
   });
 
-  const { gamepadConnected } = useGamepad({
+  const { gamepadConnected, gamepadShortName } = useGamepad({
     emulator: core.emulator,
     romLoaded: core.romLoaded,
     isPaused: core.isPaused,
@@ -79,11 +91,16 @@ export function App() {
     showStatus: core.showStatus,
   });
 
+  // Reset temporary touch override when physical gamepad connects/disconnects
+  useEffect(() => {
+    setTouchOverrideWhileGamepad(null);
+  }, [gamepadConnected]);
+
   // Track viewport size, orientation & fullscreen state
   useEffect(() => {
     const updateViewport = () => {
       setIsTouchOrMobile(detectTouchOrMobileViewport());
-      setIsLandscapeViewport(detectLandscapeViewport());
+      setViewportMetrics(detectViewportMetrics());
     };
 
     const handleFullscreenChange = () => {
@@ -105,7 +122,7 @@ export function App() {
     };
   }, []);
 
-  // Close mobile options drawer on Escape
+  // Close options drawer on Escape
   useEffect(() => {
     if (!showMobileOptions) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -186,20 +203,39 @@ export function App() {
     onLoadState: core.handleLoadState,
   });
 
-  const shouldShowTouchControls = isTouchOrMobile
-    ? !hideTouchControlsOnMobile
-    : forceShowTouchControls;
+  // Visibilidad de controles táctiles (auto-oculta cuando hay mando físico si está activado)
+  const isGamepadAutoHidingTouch = Boolean(gamepadConnected) && display.autoHideTouchOnGamepad;
+  const shouldShowTouchControls = isGamepadAutoHidingTouch
+    ? (touchOverrideWhileGamepad ?? false)
+    : isTouchOrMobile
+      ? !hideTouchControlsOnMobile
+      : forceShowTouchControls;
 
-  const isLandscapeTouchFullscreen =
-    isFullscreen && shouldShowTouchControls && isLandscapeViewport;
+  // Modo portátil horizontal en móvil ((orientation: landscape) and (max-height: 560px)) o fullscreen horizontal táctil
+  const isCompactMobileLandscape =
+    isTouchOrMobile && viewportMetrics.isLandscape && viewportMetrics.height <= 560;
+  const isLandscapeHandheld =
+    isCompactMobileLandscape ||
+    (isFullscreen && viewportMetrics.isLandscape && shouldShowTouchControls);
 
   const handleToggleTouchControls = useCallback(() => {
-    if (isTouchOrMobile) {
+    if (isGamepadAutoHidingTouch) {
+      setTouchOverrideWhileGamepad((prev) => !(prev ?? false));
+    } else if (isTouchOrMobile) {
       setHideTouchControlsOnMobile((prev) => !prev);
     } else {
       setForceShowTouchControls((prev) => !prev);
     }
-  }, [isTouchOrMobile]);
+  }, [isGamepadAutoHidingTouch, isTouchOrMobile]);
+
+  // Abrir selector o biblioteca al pulsar "Cambiar ROM" / "Cargar ROM"
+  const handleHeaderRomAction = useCallback(() => {
+    if (core.romLoaded && core.recentRoms.length > 0) {
+      setShowRecentModal(true);
+    } else {
+      fileInputRef.current?.click();
+    }
+  }, [core.romLoaded, core.recentRoms.length]);
 
   // Touch & pointer button bindings with optional haptic feedback
   const handleDirectionPress = useCallback(
@@ -387,8 +423,9 @@ export function App() {
     }
   };
 
-  const controlPanelNode = (
+  const renderControlPanel = (hideKeyboardHints: boolean) => (
     <ControlPanel
+      hideKeyboardHints={hideKeyboardHints}
       isPaused={core.isPaused}
       speed={display.speed}
       isRewinding={display.isRewinding}
@@ -401,13 +438,22 @@ export function App() {
       hapticEnabled={display.hapticEnabled}
       isHapticSupported={display.isHapticSupported}
       directionPadMode={display.directionPadMode}
+      touchControlsOpacity={display.touchControlsOpacity}
+      autoHideTouchOnGamepad={display.autoHideTouchOnGamepad}
+      gamepadShortName={gamepadShortName}
       shouldShowTouchControls={shouldShowTouchControls}
+      activeCheatsCount={core.activeCheatsCount}
       availableSlots={core.availableSlots}
       slotMetadata={core.slotMetadata}
+      slotThumbnails={core.slotThumbnails}
       onTogglePause={core.togglePause}
       onResetGame={() => void core.resetGame()}
       onChangeSpeed={display.changeSpeed}
       bindRewindPointer={bindRewindPointer}
+      onOpenCheats={() => {
+        setShowMobileOptions(false);
+        setShowCheatsModal(true);
+      }}
       onChangeVolume={display.changeVolume}
       onToggleMute={display.toggleMute}
       onToggleCrt={() => display.setUseCrt((prev) => !prev)}
@@ -416,6 +462,8 @@ export function App() {
       onToggleFps={display.toggleFps}
       onToggleHaptic={display.toggleHaptic}
       onToggleDirectionPadMode={display.toggleDirectionPadMode}
+      onChangeTouchControlsOpacity={display.changeTouchControlsOpacity}
+      onToggleAutoHideTouchOnGamepad={display.toggleAutoHideTouchOnGamepad}
       onToggleTouchControls={handleToggleTouchControls}
       onSaveState={(slot) => void core.handleSaveState(slot)}
       onLoadState={core.handleLoadState}
@@ -426,14 +474,25 @@ export function App() {
     />
   );
 
-  const lockMobilePortraitViewport = core.romLoaded && shouldShowTouchControls && !isFullscreen;
+  // Destino de portal para que el cajón de Opciones y el modal de Cheats funcionen
+  // sobre el juego sin sacar al usuario del modo pantalla completa.
+  const portalTarget: HTMLElement | null =
+    typeof document !== 'undefined'
+      ? (isFullscreen && containerRef.current ? containerRef.current : document.body)
+      : null;
+
+  const isHandheldActive = core.romLoaded && isLandscapeHandheld;
+  const lockMobilePortraitViewport =
+    core.romLoaded && shouldShowTouchControls && !isFullscreen && !isHandheldActive;
 
   return (
     <div
-      className={`bg-[#0d0f12] text-gray-100 flex flex-col items-center px-2.5 sm:px-6 pt-2 sm:pt-4 pb-2.5 sm:pb-6 selection:bg-purple-500/30 ${
-        lockMobilePortraitViewport
-          ? 'h-[100dvh] md:min-h-screen md:h-auto overflow-hidden md:overflow-x-hidden overscroll-none'
-          : 'min-h-[100dvh] overflow-x-hidden'
+      className={`bg-[#0d0f12] text-gray-100 flex flex-col items-center selection:bg-purple-500/30 ${
+        isHandheldActive
+          ? 'h-[100dvh] w-screen p-0 overflow-hidden overscroll-none'
+          : lockMobilePortraitViewport
+            ? 'h-[100dvh] md:min-h-screen md:h-auto px-2.5 sm:px-6 pt-2 sm:pt-4 pb-2.5 sm:pb-6 overflow-hidden md:overflow-x-hidden overscroll-none'
+            : 'min-h-[100dvh] px-2.5 sm:px-6 pt-2 sm:pt-4 pb-6 overflow-x-hidden'
       }`}
     >
       {/* Inputs ocultos de archivos */}
@@ -459,45 +518,52 @@ export function App() {
         className="hidden"
       />
 
-      {/* BARRA SUPERIOR */}
-      <Header
-        isolationState={core.isolationState}
-        emulatorReady={core.emulatorReady}
-        romLoaded={core.romLoaded}
-        romName={core.romName}
-        statusMessage={core.statusMessage}
-        activeCheatsCount={core.activeCheatsCount}
-        gamepadConnected={gamepadConnected}
-        onInitEmulator={() => void core.initEmulator()}
-        onOpenRomPicker={() => fileInputRef.current?.click()}
-        onOpenCheats={() => setShowCheatsModal(true)}
-        onOpenShortcuts={() => setShowControlsModal(true)}
-        onPwaModalChange={setShowPwaModal}
-      />
+      {/* BARRA SUPERIOR (oculta en modo móvil horizontal con juego activo para dar 100dvh al juego) */}
+      {!isHandheldActive && (
+        <Header
+          isolationState={core.isolationState}
+          emulatorReady={core.emulatorReady}
+          romLoaded={core.romLoaded}
+          romName={core.romName}
+          statusMessage={core.statusMessage}
+          activeCheatsCount={core.activeCheatsCount}
+          gamepadConnected={gamepadConnected}
+          gamepadShortName={gamepadShortName}
+          onInitEmulator={() => void core.initEmulator()}
+          onOpenRomPicker={handleHeaderRomAction}
+          onOpenCheats={() => setShowCheatsModal(true)}
+          onOpenShortcuts={() => setShowControlsModal(true)}
+          onPwaModalChange={setShowPwaModal}
+        />
+      )}
 
       {/* ÁREA PRINCIPAL */}
       <main
-        className={`w-full max-w-6xl mt-2 sm:mt-5 ${
-          lockMobilePortraitViewport
-            ? 'flex-1 min-h-0 flex flex-col md:block'
-            : ''
-        }`}
+        className={
+          isHandheldActive
+            ? 'w-screen h-[100dvh] flex items-center justify-center'
+            : `w-full max-w-6xl mt-2 sm:mt-5 ${
+                lockMobilePortraitViewport ? 'flex-1 min-h-0 flex flex-col md:block' : ''
+              }`
+        }
       >
         <div
           className={
-            core.romLoaded
-              ? `w-full ${
-                  lockMobilePortraitViewport
-                    ? 'flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-12 lg:gap-6 lg:items-start'
-                    : 'grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start'
-                }`
-              : 'w-full max-w-3xl mx-auto'
+            isHandheldActive
+              ? 'w-full h-full'
+              : core.romLoaded
+                ? `w-full ${
+                    lockMobilePortraitViewport
+                      ? 'flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-12 lg:gap-6 lg:items-start'
+                      : 'grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start'
+                  }`
+                : 'w-full max-w-3xl mx-auto flex flex-col gap-5'
           }
         >
           {/* Columna de la Consola y Controles Táctiles */}
           <div
             className={`${
-              core.romLoaded ? 'lg:col-span-8' : 'w-full'
+              isHandheldActive ? 'w-full h-full' : core.romLoaded ? 'lg:col-span-8' : 'w-full'
             } flex flex-col gap-3 ${
               lockMobilePortraitViewport ? 'flex-1 min-h-0 md:flex-none' : ''
             }`}
@@ -512,8 +578,9 @@ export function App() {
               isPaused={core.isPaused}
               romLoaded={core.romLoaded}
               isFullscreen={isFullscreen}
-              isLandscapeTouchFullscreen={isLandscapeTouchFullscreen}
+              isLandscapeHandheld={isLandscapeHandheld}
               shouldShowTouchControls={shouldShowTouchControls}
+              touchControlsOpacity={display.touchControlsOpacity}
               isTouchOrMobile={isTouchOrMobile}
               isAnyModalOpen={isAnyModalOpen}
               isCanvasFocused={isCanvasFocused}
@@ -526,18 +593,21 @@ export function App() {
               useLcdGrid={display.useLcdGrid}
               filterStyleClass={display.getFilterStyle()}
               directionPadMode={display.directionPadMode}
+              gamepadConnected={gamepadConnected}
+              gamepadShortName={gamepadShortName}
+              activeCheatsCount={core.activeCheatsCount}
               onCanvasFocusChange={setIsCanvasFocused}
               onDragOver={handleDragOver}
               onDragLeave={handleDragLeave}
               onDrop={handleDrop}
               onInitEmulator={() => void core.initEmulator()}
               onOpenRomPicker={() => fileInputRef.current?.click()}
-              onLoadDemoRom={() => void core.loadDemoRom()}
               onToggleMute={display.toggleMute}
               onToggleDirectionPadMode={display.toggleDirectionPadMode}
               onToggleTouchControls={handleToggleTouchControls}
               onToggleFullscreen={toggleFullscreen}
               onOpenMobileOptions={() => setShowMobileOptions(true)}
+              onOpenCheats={() => setShowCheatsModal(true)}
               onDirectionPress={handleDirectionPress}
               onDirectionUnpress={handleDirectionUnpress}
               onHaptic={handleHapticPulse}
@@ -548,7 +618,7 @@ export function App() {
             />
 
             {/* Cinta discreta de atajos de teclado en escritorio */}
-            {core.romLoaded && (
+            {core.romLoaded && !isHandheldActive && (
               <div className="hidden lg:flex items-center justify-between gap-4 px-4 py-2 rounded-xl bg-[#14171e] border border-gray-800/70 text-[11px] font-mono text-gray-400">
                 <div className="flex items-center gap-3 flex-wrap">
                   <span>
@@ -580,72 +650,104 @@ export function App() {
             )}
           </div>
 
+          {/* Biblioteca de Juegos Recientes en pantalla inicial */}
+          {!core.romLoaded && core.isIsolated && core.recentRoms.length > 0 && (
+            <RecentGamesList
+              roms={core.recentRoms}
+              isLoading={core.isLoadingLibraryRom}
+              onSelectRom={(id) => void core.launchRecentRom(id)}
+              onDeleteRom={(id) => void core.removeRecentRom(id)}
+            />
+          )}
+
           {/* Panel Lateral de Opciones en Escritorio (lg+) con 3 pestañas */}
-          {core.romLoaded && (
+          {core.romLoaded && !isHandheldActive && (
             <aside className="hidden lg:block lg:col-span-4 w-full">
-              {controlPanelNode}
+              {renderControlPanel(false)}
             </aside>
           )}
         </div>
       </main>
 
-      {/* DRAWER DESLIZABLE DE OPCIONES PARA MÓVIL / TABLET (< lg) */}
-      {showMobileOptions && core.romLoaded && (
-        <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end justify-center lg:hidden"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setShowMobileOptions(false);
-          }}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Opciones del emulador"
-            className="w-full max-w-lg max-h-[85dvh] bg-[#12151c] border-t border-x border-gray-800 rounded-t-3xl shadow-2xl flex flex-col overflow-hidden pb-[env(safe-area-inset-bottom)]"
-          >
-            <div className="flex flex-col items-center pt-2.5 pb-2 px-4 border-b border-gray-800/80 shrink-0">
-              <div className="w-10 h-1 rounded-full bg-gray-700 mb-2.5" />
-              <div className="w-full flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <SlidersHorizontal size={16} className="text-purple-400" />
-                  <h2 className="text-sm font-bold text-white">Opciones de consola</h2>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowMobileOptions(false)}
-                  className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-gray-800 cursor-pointer"
-                  aria-label="Cerrar opciones"
+      {/* PORTAL PARA CAJÓN DE OPCIONES Y MODALES (funciona sobre pantalla completa sin salir de fullscreen) */}
+      {portalTarget &&
+        createPortal(
+          <>
+            {/* CAJÓN DESLIZABLE DE OPCIONES (móvil, tablet y pantalla completa) */}
+            {showMobileOptions && core.romLoaded && (
+              <div
+                className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+                onClick={(e) => {
+                  if (e.target === e.currentTarget) setShowMobileOptions(false);
+                }}
+              >
+                <div
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="Opciones del emulador"
+                  className="w-full max-w-lg max-h-[86dvh] bg-[#12151c] border-t sm:border border-gray-800 rounded-t-3xl sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden pb-[env(safe-area-inset-bottom)]"
                 >
-                  <X size={18} />
-                </button>
+                  <div className="flex flex-col items-center pt-2.5 pb-2 px-4 border-b border-gray-800/80 shrink-0">
+                    <div className="w-10 h-1 rounded-full bg-gray-700 mb-2.5 sm:hidden" />
+                    <div className="w-full flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <SlidersHorizontal size={16} className="text-purple-400" />
+                        <h2 className="text-sm font-bold text-white">Opciones de consola</h2>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowMobileOptions(false)}
+                        className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-gray-800 cursor-pointer"
+                        aria-label="Cerrar opciones"
+                      >
+                        <X size={18} />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="overflow-y-auto p-3.5">
+                    {renderControlPanel(viewportMetrics.isSmallWidth || isTouchOrMobile)}
+                  </div>
+                </div>
               </div>
-            </div>
-            <div className="overflow-y-auto p-3.5">{controlPanelNode}</div>
-          </div>
-        </div>
-      )}
+            )}
 
-      {/* MODAL DE ATAJOS Y CONTROLES */}
-      <ShortcutsModal
-        isOpen={showControlsModal}
-        onClose={() => setShowControlsModal(false)}
-      />
+            {/* MODAL DE BIBLIOTECA / CAMBIAR ROM */}
+            <RecentGamesModal
+              isOpen={showRecentModal}
+              roms={core.recentRoms}
+              isLoading={core.isLoadingLibraryRom}
+              onClose={() => setShowRecentModal(false)}
+              onSelectRom={(id) => void core.launchRecentRom(id)}
+              onDeleteRom={(id) => void core.removeRecentRom(id)}
+              onPickLocalFile={() => fileInputRef.current?.click()}
+            />
 
-      {/* MODAL GESTOR DE CHEATS */}
-      <CheatsModal
-        isOpen={showCheatsModal}
-        onClose={() => setShowCheatsModal(false)}
-        romLoaded={core.romLoaded}
-        romName={core.romName}
-        cheats={core.cheats}
-        onAddCheat={core.handleAddCheat}
-        onUpdateCheat={core.handleUpdateCheat}
-        onToggleCheat={core.handleToggleCheat}
-        onDeleteCheat={core.handleDeleteCheat}
-        onImportCheatsFile={core.handleImportCheatsFile}
-        onExportCheatsFile={core.handleExportCheatsFile}
-        onRequestLoadRom={() => fileInputRef.current?.click()}
-      />
+            {/* MODAL DE ATAJOS Y MANDO FÍSICO */}
+            <ShortcutsModal
+              isOpen={showControlsModal}
+              gamepadConnected={gamepadConnected}
+              gamepadShortName={gamepadShortName}
+              onClose={() => setShowControlsModal(false)}
+            />
+
+            {/* MODAL GESTOR DE CHEATS */}
+            <CheatsModal
+              isOpen={showCheatsModal}
+              onClose={() => setShowCheatsModal(false)}
+              romLoaded={core.romLoaded}
+              romName={core.romName}
+              cheats={core.cheats}
+              onAddCheat={core.handleAddCheat}
+              onUpdateCheat={core.handleUpdateCheat}
+              onToggleCheat={core.handleToggleCheat}
+              onDeleteCheat={core.handleDeleteCheat}
+              onImportCheatsFile={core.handleImportCheatsFile}
+              onExportCheatsFile={core.handleExportCheatsFile}
+              onRequestLoadRom={() => fileInputRef.current?.click()}
+            />
+          </>,
+          portalTarget
+        )}
     </div>
   );
 }

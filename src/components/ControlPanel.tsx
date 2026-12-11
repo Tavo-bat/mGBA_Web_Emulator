@@ -19,6 +19,9 @@ import {
   Compass,
   Smartphone,
   FileCode2,
+  Wand2,
+  Gamepad2,
+  ImageIcon,
 } from 'lucide-react';
 import type {
   ColorFilter,
@@ -28,6 +31,7 @@ import type {
 import type { DirectionPadMode } from './TouchDirectionPad';
 
 interface ControlPanelProps {
+  hideKeyboardHints?: boolean;
   isPaused: boolean;
   speed: number;
   isRewinding: boolean;
@@ -40,13 +44,19 @@ interface ControlPanelProps {
   hapticEnabled: boolean;
   isHapticSupported: boolean;
   directionPadMode: DirectionPadMode;
+  touchControlsOpacity: number;
+  autoHideTouchOnGamepad: boolean;
+  gamepadShortName: string | null;
   shouldShowTouchControls: boolean;
+  activeCheatsCount: number;
   availableSlots: Record<number, boolean>;
   slotMetadata: Record<number, string>;
+  slotThumbnails: Record<number, string>;
   onTogglePause: () => void;
   onResetGame: () => void;
   onChangeSpeed: (speed: number) => void;
   bindRewindPointer: PointerButtonBindings;
+  onOpenCheats: () => void;
   onChangeVolume: (volume: number) => void;
   onToggleMute: () => void;
   onToggleCrt: () => void;
@@ -55,6 +65,8 @@ interface ControlPanelProps {
   onToggleFps: () => void;
   onToggleHaptic: () => void;
   onToggleDirectionPadMode: () => void;
+  onChangeTouchControlsOpacity: (opacity: number) => void;
+  onToggleAutoHideTouchOnGamepad: () => void;
   onToggleTouchControls: () => void;
   onSaveState: (slot: number) => void;
   onLoadState: (slot: number) => void;
@@ -78,6 +90,7 @@ const COLOR_FILTERS: { id: ColorFilter; name: string }[] = [
 ];
 
 export const ControlPanel: React.FC<ControlPanelProps> = ({
+  hideKeyboardHints = false,
   isPaused,
   speed,
   isRewinding,
@@ -90,13 +103,19 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
   hapticEnabled,
   isHapticSupported,
   directionPadMode,
+  touchControlsOpacity,
+  autoHideTouchOnGamepad,
+  gamepadShortName,
   shouldShowTouchControls,
+  activeCheatsCount,
   availableSlots,
   slotMetadata,
+  slotThumbnails,
   onTogglePause,
   onResetGame,
   onChangeSpeed,
   bindRewindPointer,
+  onOpenCheats,
   onChangeVolume,
   onToggleMute,
   onToggleCrt,
@@ -105,6 +124,8 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
   onToggleFps,
   onToggleHaptic,
   onToggleDirectionPadMode,
+  onChangeTouchControlsOpacity,
+  onToggleAutoHideTouchOnGamepad,
   onToggleTouchControls,
   onSaveState,
   onLoadState,
@@ -174,11 +195,32 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
               </button>
             </div>
 
+            {/* Acceso rápido a Cheats (siempre disponible incluso en Fullscreen / móvil) */}
+            <button
+              type="button"
+              onClick={onOpenCheats}
+              className={`w-full min-h-[40px] py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-between transition-colors cursor-pointer border ${
+                activeCheatsCount > 0
+                  ? 'bg-purple-950/55 hover:bg-purple-900/55 border-purple-500/50 text-purple-100'
+                  : 'bg-gray-900 hover:bg-gray-800 border-gray-800 text-purple-200'
+              }`}
+            >
+              <span className="flex items-center gap-2">
+                <Wand2 size={14} className="text-purple-400" />
+                <span>Gestor de Cheats</span>
+              </span>
+              <span className="text-[11px] font-mono text-purple-300 tabular-nums">
+                {activeCheatsCount > 0 ? `${activeCheatsCount} activos` : 'Abrir'}
+              </span>
+            </button>
+
             {/* Velocidad del juego */}
-            <div className="flex flex-col gap-2 pt-1 border-t border-gray-800/60">
+            <div className="flex flex-col gap-2 pt-2 border-t border-gray-800/60">
               <div className="flex justify-between items-center">
                 <span className="text-xs font-semibold text-gray-300">Velocidad</span>
-                <span className="text-[11px] font-mono text-gray-500">Espacio = Turbo</span>
+                {!hideKeyboardHints && (
+                  <span className="text-[11px] font-mono text-gray-500">Espacio = Turbo</span>
+                )}
               </div>
               <div className="grid grid-cols-5 gap-1.5">
                 {[0.5, 1, 1.5, 2, 3].map((s) => (
@@ -209,13 +251,42 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
               }`}
             >
               <Rewind size={14} />
-              <span>Mantener para rebobinar (R)</span>
+              <span>{hideKeyboardHints ? 'Mantener para rebobinar' : 'Mantener para rebobinar (R)'}</span>
             </button>
 
-            {/* Controles táctiles y vibración háptica */}
-            <div className="flex flex-col gap-2.5 pt-3 border-t border-gray-800/60">
-              <span className="text-xs font-semibold text-gray-300">Controles táctiles</span>
+            {/* Controles táctiles, opacidad, vibración háptica y mando físico */}
+            <div className="flex flex-col gap-3 pt-3 border-t border-gray-800/60">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-gray-300">Controles táctiles y mando</span>
+                {gamepadShortName && (
+                  <span className="text-[10px] font-mono text-emerald-400 inline-flex items-center gap-1">
+                    <Gamepad2 size={11} />
+                    {gamepadShortName}
+                  </span>
+                )}
+              </div>
 
+              {/* Opacidad de controles táctiles */}
+              <div className="flex flex-col gap-1.5">
+                <div className="flex justify-between items-center text-xs">
+                  <span className="text-gray-300">Opacidad controles táctiles</span>
+                  <span className="font-mono text-[11px] font-bold text-gray-200 tabular-nums">
+                    {Math.round(touchControlsOpacity * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={30}
+                  max={100}
+                  step={5}
+                  value={Math.round(touchControlsOpacity * 100)}
+                  onChange={(e) => onChangeTouchControlsOpacity(Number(e.target.value) / 100)}
+                  aria-label="Opacidad de controles táctiles"
+                  className="w-full accent-purple-500 h-1.5 rounded-lg cursor-pointer"
+                />
+              </div>
+
+              {/* Vibración háptica */}
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2 min-w-0">
                   <Vibrate size={15} className="text-purple-400 shrink-0" />
@@ -244,6 +315,32 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                 </button>
               </div>
 
+              {/* Auto-ocultar controles táctiles al conectar mando físico */}
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Gamepad2 size={15} className="text-emerald-400 shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium text-gray-200">Ocultar táctil con mando</p>
+                    <p className="text-[10px] text-gray-500">
+                      Despeja la pantalla si hay un mando Bluetooth/USB activo
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={autoHideTouchOnGamepad}
+                  onClick={onToggleAutoHideTouchOnGamepad}
+                  className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer shrink-0 ${
+                    autoHideTouchOnGamepad
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-gray-900 border border-gray-800 text-gray-400 hover:text-gray-200'
+                  }`}
+                >
+                  {autoHideTouchOnGamepad ? 'Auto' : 'Manual'}
+                </button>
+              </div>
+
               <div className="grid grid-cols-2 gap-2 pt-1">
                 <button
                   type="button"
@@ -269,57 +366,80 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
 
         {activeTab === 'saves' && (
           <>
-            {/* Ranuras de guardado instantáneo */}
+            {/* Ranuras de guardado instantáneo con miniaturas visuales */}
             <div className="flex flex-col gap-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-gray-300">Estados instantáneos</span>
-                <span className="text-[11px] font-mono text-gray-500">1–3 / F1–F3</span>
+                {!hideKeyboardHints && (
+                  <span className="text-[11px] font-mono text-gray-500">1–3 / F1–F3</span>
+                )}
               </div>
 
-              {[1, 2, 3].map((slot) => (
-                <div
-                  key={slot}
-                  className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-gray-900/60 border border-gray-800/80"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    {availableSlots[slot] ? (
-                      <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0" />
-                    ) : (
-                      <Circle className="w-4 h-4 text-gray-600 shrink-0" />
-                    )}
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-gray-200">Ranura {slot}</p>
-                      <p className="text-[10px] font-mono text-gray-500 truncate tabular-nums">
-                        {availableSlots[slot]
-                          ? slotMetadata[slot] || 'Disponible'
-                          : 'Vacía'}
-                      </p>
+              {[1, 2, 3].map((slot) => {
+                const hasSave = Boolean(availableSlots[slot]);
+                const thumb = slotThumbnails[slot];
+
+                return (
+                  <div
+                    key={slot}
+                    className="flex items-center justify-between gap-2.5 p-2 rounded-xl bg-gray-900/60 border border-gray-800/80"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {/* Miniatura 3:2 del punto exacto guardado */}
+                      <div className="relative w-16 h-11 rounded-lg overflow-hidden bg-gray-950 border border-gray-800 shrink-0 flex items-center justify-center">
+                        {hasSave && thumb ? (
+                          <img
+                            src={thumb}
+                            alt={`Vista previa Ranura ${slot}`}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <ImageIcon
+                            size={15}
+                            className={hasSave ? 'text-emerald-400/70' : 'text-gray-700'}
+                          />
+                        )}
+                      </div>
+
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          {hasSave ? (
+                            <CheckCircle className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                          ) : (
+                            <Circle className="w-3.5 h-3.5 text-gray-600 shrink-0" />
+                          )}
+                          <p className="text-xs font-bold text-gray-200">Ranura {slot}</p>
+                        </div>
+                        <p className="text-[10px] font-mono text-gray-400 truncate tabular-nums mt-0.5">
+                          {hasSave ? slotMetadata[slot] || 'Disponible' : 'Vacía'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => onLoadState(slot)}
+                        disabled={!hasSave}
+                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors ${
+                          hasSave
+                            ? 'bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer'
+                            : 'bg-gray-900 text-gray-600 border border-gray-800 cursor-not-allowed'
+                        }`}
+                      >
+                        Cargar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onSaveState(slot)}
+                        className="px-2.5 py-1.5 bg-purple-600 hover:bg-purple-500 text-white text-[11px] font-bold rounded-lg transition-colors cursor-pointer"
+                      >
+                        Guardar
+                      </button>
                     </div>
                   </div>
-
-                  <div className="flex gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => onLoadState(slot)}
-                      disabled={!availableSlots[slot]}
-                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors ${
-                        availableSlots[slot]
-                          ? 'bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer'
-                          : 'bg-gray-900 text-gray-600 border border-gray-800 cursor-not-allowed'
-                      }`}
-                    >
-                      Cargar
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onSaveState(slot)}
-                      className="px-2.5 py-1.5 bg-purple-600 hover:bg-purple-500 text-white text-[11px] font-bold rounded-lg transition-colors cursor-pointer"
-                    >
-                      Guardar
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
 
             {/* Partidas .sav + Parches */}

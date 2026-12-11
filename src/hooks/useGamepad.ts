@@ -24,6 +24,30 @@ const GAMEPAD_BUTTONS = [
 
 type GamepadButtonName = (typeof GAMEPAD_BUTTONS)[number];
 
+export function formatShortGamepadName(rawId: string): string {
+  const lower = rawId.toLowerCase();
+  if (lower.includes('dualsense') || lower.includes('054c')) {
+    return lower.includes('dualsense') ? 'DualSense' : 'PlayStation';
+  }
+  if (lower.includes('dualshock') || lower.includes('playstation') || lower.includes('wireless controller')) {
+    return 'PlayStation';
+  }
+  if (lower.includes('xbox') || lower.includes('xinput') || lower.includes('045e')) {
+    return 'Xbox';
+  }
+  if (lower.includes('gamesir')) return 'GameSir';
+  if (lower.includes('8bitdo')) return '8BitDo';
+  if (lower.includes('pro controller') || lower.includes('joy-con') || lower.includes('nintendo')) {
+    return 'Switch';
+  }
+  if (lower.includes('backbone')) return 'Backbone';
+  if (lower.includes('razer') || lower.includes('kishi')) return 'Razer Kishi';
+
+  const cleaned = rawId.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!cleaned) return 'Mando';
+  return cleaned.length > 16 ? `${cleaned.slice(0, 15)}…` : cleaned;
+}
+
 export function useGamepad({
   emulator,
   romLoaded,
@@ -38,7 +62,7 @@ export function useGamepad({
     const handleGamepadConnected = (e: GamepadEvent) => {
       const name = e.gamepad.id || 'Mando físico';
       setGamepadConnected(name);
-      showStatus(`Mando conectado: ${name.slice(0, 28)}`, 3500);
+      showStatus(`Mando conectado: ${formatShortGamepadName(name)}`, 3000);
     };
 
     const handleGamepadDisconnected = () => {
@@ -170,5 +194,8 @@ export function useGamepad({
     };
   }, [emulator, romLoaded, isPaused, isAnyModalOpen]);
 
-  return { gamepadConnected };
+  return {
+    gamepadConnected,
+    gamepadShortName: gamepadConnected ? formatShortGamepadName(gamepadConnected) : null,
+  };
 }

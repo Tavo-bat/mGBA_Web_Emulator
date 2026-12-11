@@ -39,11 +39,52 @@ export function useDisplayAudio({
     return localStorage.getItem('mgba_direction_pad_mode') === 'dpad' ? 'dpad' : 'joystick';
   });
 
+  const [touchControlsOpacity, setTouchControlsOpacityState] = useState<number>(() => {
+    if (typeof window === 'undefined') return 0.78;
+    const raw = Number(localStorage.getItem('mgba_touch_opacity'));
+    if (!Number.isNaN(raw) && raw >= 0.3 && raw <= 1) return raw;
+    return 0.78;
+  });
+
+  const [autoHideTouchOnGamepad, setAutoHideTouchOnGamepad] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    const saved = localStorage.getItem('mgba_auto_hide_touch_gamepad');
+    return saved === null ? true : saved === 'true';
+  });
+
   // Sync volume when emulator becomes ready
   useEffect(() => {
     if (!emulator) return;
     emulator.setVolume(isMuted ? 0 : volume / 100);
   }, [emulator, volume, isMuted]);
+
+  const changeTouchControlsOpacity = useCallback((nextOpacity: number) => {
+    const clamped = Math.max(0.3, Math.min(1, Math.round(nextOpacity * 100) / 100));
+    setTouchControlsOpacityState(clamped);
+    try {
+      localStorage.setItem('mgba_touch_opacity', String(clamped));
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const toggleAutoHideTouchOnGamepad = useCallback(() => {
+    setAutoHideTouchOnGamepad((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('mgba_auto_hide_touch_gamepad', String(next));
+      } catch {
+        // Ignore storage errors
+      }
+      showStatus(
+        next
+          ? 'Controles táctiles se ocultarán automáticamente con mando físico.'
+          : 'Los controles táctiles permanecerán visibles aunque conectes un mando.',
+        2600
+      );
+      return next;
+    });
+  }, [showStatus]);
 
   const triggerHaptic = useCallback(
     (durationMs = 12) => {
@@ -204,9 +245,13 @@ export function useDisplayAudio({
     hapticEnabled,
     isHapticSupported,
     directionPadMode,
+    touchControlsOpacity,
+    autoHideTouchOnGamepad,
     triggerHaptic,
     toggleHaptic,
     toggleDirectionPadMode,
+    changeTouchControlsOpacity,
+    toggleAutoHideTouchOnGamepad,
     changeVolume,
     toggleMute,
     changeSpeed,

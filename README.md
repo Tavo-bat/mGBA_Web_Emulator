@@ -1,63 +1,68 @@
 # mGBA Web Emulator
 
-Emulador web de alto rendimiento para **Game Boy (GB)**, **Game Boy Color (GBC)** y **Game Boy Advance (GBA)** que se ejecuta directamente en el navegador mediante **WebAssembly** (`@thenick775/mgba-wasm`), con soporte multihilo, controles táctiles para móviles, mandos físicos y almacenamiento persistente local.
+Emulador web instalable (PWA) de alto rendimiento para **Game Boy (GB)**, **Game Boy Color (GBC)** y **Game Boy Advance (GBA)** impulsado por **WebAssembly** (`@thenick775/mgba-wasm`), con arquitectura modular, soporte multihilo, biblioteca local de juegos recientes en IndexedDB, miniaturas en Save States, gestión de cheats en caliente, modo consola portátil horizontal para móviles y soporte completo para mandos físicos.
 
 ---
 
 ## Características Principales
 
-### Emulación y Compatibilidad
-- **Núcleo mGBA en WebAssembly**: Emulación precisa con audio y video sincronizados usando hilos de ejecución (`SharedArrayBuffer`).
-- **Formatos soportados**: Archivos `.gba`, `.gbc`, `.gb` y comprimidos `.zip` / `.7z`.
-- **Arrastrar y soltar (Drag & Drop)**: Arrastra tus ROMs o archivos `.sav` directamente sobre la pantalla de la consola para cargarlos al instante.
-- **Encendido automático y cambio de ROM**: El núcleo se inicializa automáticamente al abrir la app y permite cambiar de juego en cualquier momento desde la barra superior.
-- **Demo Homebrew integrada**: Incluye una ROM interactiva de Game Boy generada en binario puro (`src/demoRom.ts`) con desplazamiento de estrellas a 60 FPS, movimiento con cruceta, efectos de sonido y soporte de batería SRAM para probar el emulador sin archivos externos.
+### Emulación, Biblioteca Local y Cheats
+- **Núcleo mGBA en WebAssembly**: Emulación precisa con audio y video sincronizados mediante hilos de ejecución (`SharedArrayBuffer`) y detección inteligente de aislamiento de origen cruzado (distinguiendo `iframe` frente a navegadores integrados).
+- **Formatos soportados**: Archivos `.gba`, `.gbc`, `.gb`, comprimidos `.zip` / `.7z`, partidas `.sav`, parches `.ips` / `.bps` / `.ups` y trucos `.cheats`.
+- **Biblioteca de Juegos Recientes (`IndexedDB`)**: Guarda automáticamente hasta **8 ROMs recientes** en una base de datos independiente (`mgba-rom-library`, sin interferir con el `IDBFS` interno de mGBA), con portada de última sesión, etiqueta de plataforma (`GBA` / `GBC` / `GB`), tamaño, relanzamiento en un toque y eliminación individual.
+- **Gestor de Cheats en caliente**: Añade, edita, activa/desactiva, importa y exporta archivos `.cheats` vinculados por juego (soporta códigos de una o varias líneas para GameShark, Action Replay, CodeBreaker y GameGenie), accesible incluso desde pantalla completa.
+- **Arrastrar y soltar (Drag & Drop)**: Arrastra ROMs, `.sav`, parches o `.cheats` directamente sobre la consola.
 
-### Control de Juego en Tiempo Real
-- **Rebobinado (Rewind)**: Retrocede la partida en tiempo real manteniendo presionada la tecla `R` o el botón de rebobinado en pantalla.
-- **Velocidad variable y Modo Turbo**: Selector de velocidad (`0.5x`, `1x`, `1.5x`, `2x`, `3x`), turbo temporal a `2.5x` manteniendo la barra espaciadora y botones táctiles **Turbo A / Turbo B** de pulsación rápida continua.
-- **Pausa y Reinicio en frío (Cold Boot)**: Pausa/reanuda la emulación y realiza reinicios completos desde el inicio del juego limpiando el estado de auto-guardado temporal.
+### Guardado y Persistencia
+- **Save States con miniaturas visuales**: 3 ranuras independientes que capturan automáticamente una miniatura ligera (`160×106 px`) junto a la hora exacta de guardado, con atajos rápidos (`1`–`3` para guardar, `F1`–`F3` para cargar).
+- **Auto-sincronización SRAM (`.sav`)**: Sincroniza automáticamente los guardados de batería al cambiar de pestaña o salir de la app (`visibilitychange` / `pagehide`), además de permitir exportar e importar archivos `.sav` compatibles con emuladores de escritorio.
+- **Capturas de pantalla**: Descarga capturas nativas en `.png` directamente desde el núcleo WASM.
 
-### Guardado y Persistencia (`IndexedDB / IDBFS`)
-- **Ranuras de guardado instantáneo (Save States)**: 3 ranuras independientes almacenadas de forma persistente en el navegador con registro de hora de guardado y atajos rápidos (`1`–`3` para guardar, `F1`–`F3` para cargar).
-- **Importación y exportación de partidas `.sav`**: Exporta tus guardados nativos de batería para usarlos en RetroArch u otros emuladores de escritorio, o importa un `.sav` externo reiniciando la consola automáticamente para cargarlo.
-- **Soporte para parches**: Compatible con archivos de parches `.ips`, `.bps` y `.ups`.
-- **Capturas de pantalla**: Genera y descarga capturas nativas en formato `.png` directamente desde el núcleo WASM.
-
-### Controles Multiplataforma
-- **Teclado físico**: Mapeo ergonómico completo con guardián de enfoque automático en escritorio y modal de referencia rápida de atajos.
-- **Mandos físicos (Gamepad API)**: Detección automática de mandos Bluetooth y USB (GameSir, Xbox, PlayStation, Nintendo Switch Pro, 8BitDo, etc.) con soporte para cruceta y stick analógico izquierdo.
-- **Controles táctiles responsivos**: Interfaz táctil diseñada para teléfonos y tablets (D-Pad, `A`, `B`, `Turbo A/B`, `L`, `R`, `Start`, `Select` y `Rebobinar`), con opción de activarla también en escritorio.
+### Experiencia Móvil, PWA y Controles
+- **PWA instalable**: Manifiesto web, íconos adaptativos y Service Worker *Network-First* que preserva las cabeceras `COOP` y `COEP` necesarias para `SharedArrayBuffer`.
+- **Modo Consola Portátil Horizontal (Landscape)**: Al girar el teléfono en horizontal con un juego activo, el encabezado se oculta para aprovechar el `100dvh` con pantalla 3:2 centrada, píldora superior ultracompacta y capas táctiles laterales semitransparentes con opacidad configurable (`30%`–`100%`).
+- **Joystick táctil o Cruceta deslizable + Vibración háptica**: Control direccional estilo joystick flotante o cruceta continua sin levantar el dedo, botones `A`, `B`, `Turbo A/B`, `L`, `R`, `Start`, `Select`, `Rebobinar`, `Acelerar` y vibración háptica opcional (`navigator.vibrate`).
+- **Opciones y Cheats sobre Pantalla Completa**: El cajón de **Opciones** y el gestor de **Cheats** se renderizan sobre la vista en pantalla completa sin sacar al usuario del modo fullscreen.
+- **Mandos físicos (Gamepad API)**: Detección automática de mandos Bluetooth y USB (Xbox, PlayStation, GameSir, 8BitDo, Switch Pro, etc.), insignia de estado en la barra superior, ocultación automática opcional de los controles táctiles cuando hay un mando conectado y pestaña de mapeo en el modal de `Atajos`.
 
 ### Pantalla y Audio
-- **Filtros visuales retro**:
-  - **Scanlines CRT** (efecto monitor de tubo con viñeta).
-  - **Rejilla LCD** (simulación de matriz de píxeles estilo Game Boy Advance SP).
-  - **Matrices de color**: *Original Color*, *Game Boy Green*, *Original Mono* y *Warm Hue*.
-- **Modo Pantalla Completa**: Juega aprovechando todo el visor (`F` o botón en el marco de la pantalla).
-- **Audio configurable**: Control de volumen de `0%` a `150%` y botón de silencio rápido (`M`).
-- **Contador de FPS nativo**: Superposición opcional de la tasa de fotogramas real del núcleo.
+- **Control en tiempo real**: Pausa, reinicio en frío (*Cold Boot*), selector de velocidad (`0.5x` a `3x`), rebobinado y aceleración temporal al mantener pulsado.
+- **Filtros visuales retro**: **Scanlines CRT**, **Rejilla LCD** y paletas de color (*Color original*, *Game Boy verde*, *Monocromo* y *Tono cálido*).
+- **Audio y FPS**: Control de volumen de `0%` a `150%`, silencio rápido (`M`) y contador de FPS nativo del núcleo.
+
+---
+
+## Arquitectura Modular (`src/`)
+
+- `src/hooks/useMgbaCore.ts`: Ciclo de vida del núcleo WASM, carga de ROMs, save states con miniaturas, auto-sync SRAM, parches y cheats.
+- `src/hooks/useDisplayAudio.ts`: Volumen, velocidades, filtros CRT/LCD, opacidad táctil, háptica y preferencias persistidas.
+- `src/hooks/useGamepad.ts`: Detección y polling `requestAnimationFrame` de la Gamepad API.
+- `src/hooks/useKeyboardControls.ts`: Atajos globales y aislamiento del foco/entrada SDL2 cuando hay modales activos.
+- `src/hooks/usePWAInstall.ts`: Gestión de instalación PWA (`beforeinstallprompt` e instrucciones iOS).
+- `src/services/romLibrary.ts`: Persistencia independiente en `IndexedDB` (`mgba-rom-library`) para ROMs recientes y miniaturas.
+- `src/utils/cheats.ts`: Motor de parseo, validación y sincronización en caliente de archivos `.cheats`.
+- `src/components/`: `Header`, `ConsoleViewport`, `ControlPanel`, `MobileControls`, `TouchDirectionPad`, `RecentGamesList`, `CheatsModal`, `ShortcutsModal` y `PWAInstallButton`.
 
 ---
 
 ## Controles y Atajos de Teclado
 
 ### Controles de Consola
-| Botón GBA / GB | Tecla |
-| :--- | :--- |
-| **D-Pad (Movimiento)** | Flechas `↑` `↓` `←` `→` |
-| **Botón A (Acción)** | `X` |
-| **Botón B (Cancelar / Atrás)** | `Z` |
-| **Gatillo L** | `A` |
-| **Gatillo R** | `S` |
-| **Start** | `Enter` |
-| **Select** | `Backspace` |
+| Botón GBA / GB | Tecla | Mando (Xbox / PlayStation) |
+| :--- | :--- | :--- |
+| **Movimiento** | Flechas `↑` `↓` `←` `→` | Cruceta / Stick Izquierdo |
+| **Botón A (Acción)** | `X` | `B` / `Y` (`○` / `△`) |
+| **Botón B (Atrás)** | `Z` | `A` / `X` (`✕` / `□`) |
+| **Gatillo L** | `A` | `LB` (`L1`) |
+| **Gatillo R** | `S` | `RB` (`R1`) |
+| **Start** | `Enter` | `Menu` (`Options`) |
+| **Select** | `Backspace` | `View` (`Share`) |
 
 ### Atajos del Emulador
 | Acción | Tecla |
 | :--- | :--- |
 | **Rebobinar** | Mantener `R` |
-| **Turbo rápido (2.5x)** | Mantener `Espacio` |
+| **Turbo rápido** | Mantener `Espacio` |
 | **Pausar / Reanudar** | `P` |
 | **Pantalla Completa** | `F` |
 | **Silenciar / Activar Audio** | `M` |
@@ -76,14 +81,12 @@ Emulador web de alto rendimiento para **Game Boy (GB)**, **Game Boy Color (GBC)*
 
 ## Requisitos de Entorno y Despliegue
 
-El núcleo multihilo de mGBA requiere **Aislamiento de Origen Cruzado (Cross-Origin Isolation)** para habilitar `SharedArrayBuffer`. El proyecto ya incluye las cabeceras necesarias tanto para desarrollo local (`vite.config.ts`) como para producción en **Vercel** (`vercel.json`):
+El núcleo multihilo de mGBA requiere **Aislamiento de Origen Cruzado (Cross-Origin Isolation)** para habilitar `SharedArrayBuffer`. El proyecto incluye estas cabeceras tanto en desarrollo (`vite.config.ts`) como en producción en **Vercel** (`vercel.json`):
 
 ```http
 Cross-Origin-Opener-Policy: same-origin
 Cross-Origin-Embedder-Policy: require-corp
 ```
-
-> **Nota**: Si ejecutas la aplicación dentro de un `iframe` sin aislamiento de origen cruzado, la app mostrará un aviso para abrirla en una pestaña independiente.
 
 ---
 
@@ -107,4 +110,4 @@ npm run build
 
 ## Aviso Legal
 
-Este proyecto no incluye ni distribuye archivos ROM comerciales con derechos de autor. Utiliza únicamente copias de seguridad legales de tus propios juegos o títulos Homebrew.
+Este proyecto no incluye ni distribuye archivos ROM comerciales con derechos de autor. Utiliza únicamente copias de seguridad legales de tus propios juegos.

@@ -1,6 +1,5 @@
 import { useState, useRef, useEffect, useCallback, type RefObject } from 'react';
 import mGBA, { type mGBAEmulator } from '@thenick775/mgba-wasm';
-import { generateHomebrewDemoRom } from '../demoRom';
 import {
   type CheatEntry,
   exportCheatsAsFile,
@@ -11,7 +10,17 @@ import {
   saveStoredCheats,
   syncCheatsToCore,
 } from '../utils/cheats';
-import type { IsolationState } from '../types/emulator';
+import type { IsolationState, RecentRomSummary } from '../types/emulator';
+import {
+  captureEmulatorThumbnail,
+  deleteRecentRom,
+  getRecentRomFile,
+  getStateThumbnailsForRom,
+  listRecentRoms,
+  saveRomToLibrary,
+  saveStateThumbnail,
+  updateRomLibraryThumbnail,
+} from '../services/romLibrary';
 
 function detectIsolationState(): IsolationState {
   if (typeof window === 'undefined') return 'isolated';
@@ -40,6 +49,8 @@ export function useMgbaCore({
   const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const initialVolumeRef = useRef(initialVolume);
   initialVolumeRef.current = initialVolume;
+  const currentLibraryIdRef = useRef<string | null>(null);
+  const currentFileNameRef = useRef<string>('');
 
   const [isolationState, setIsolationState] = useState<IsolationState>(() =>
     detectIsolationState()
@@ -60,6 +71,9 @@ export function useMgbaCore({
     3: false,
   });
   const [slotMetadata, setSlotMetadata] = useState<Record<number, string>>({});
+  const [slotThumbnails, setSlotThumbnails] = useState<Record<number, string>>({});
+  const [recentRoms, setRecentRoms] = useState<RecentRomSummary[]>([]);
+  const [isLoadingLibraryRom, setIsLoadingLibraryRom] = useState(false);
   const [cheats, setCheats] = useState<CheatEntry[]>([]);
 
   const isIsolated = isolationState === 'isolated';
@@ -79,6 +93,33 @@ export function useMgbaCore({
       }, durationMs);
     }
   }, []);
+
+  const refreshRecentRoms = useCallback(async () => {
+    const list = await listRecentRoms();
+    setRecentRoms(list);
+  }, []);
+
+  // Load recent ROM library on mount
+  useEffect(() => {
+    void refreshRecentRoms();
+  }, [refreshRecentRoms]);
+
+  const updateCurrentRomCover = useCallback(
+    async (providedDataUrl?: string | null) => {
+      const targetId = currentLibraryIdRef.current || currentFileNameRef.current;
+      if (!targetId) return;
+
+      const dataUrl =
+        providedDataUrl ?? (await captureEmulatorThumbnail(canvasRef.current, emulator));
+      if (!dataUrl) return;
+
+      const updated = await updateRomLibraryThumbnail(targetId, dataUrl);
+      if (updated) {
+        await refreshRecentRoms();
+      }
+    },
+    [canvasRef, emulator, refreshRecentRoms]
+  );
 
   // Cleanup timer and WASM core on unmount
   useEffect(() => {
@@ -111,6 +152,7 @@ export function useMgbaCore({
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
         flushSaveData();
+        void updateCurrentRomCover();
       }
     };
 
@@ -121,7 +163,7 @@ export function useMgbaCore({
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('pagehide', flushSaveData);
     };
-  }, [emulator, romLoaded]);
+  }, [emulator, romLoaded, updateCurrentRomCover]);
 
   // Initialize mGBA WebAssembly core
   const initEmulator = useCallback(async (): Promise<mGBAEmulator | null> => {
@@ -206,6 +248,21 @@ export function useMgbaCore({
       scanSaveSlots();
     }
   }, [romLoaded, emulator, scanSaveSlots]);
+
+  // Load saved slot thumbnails for active ROM
+  useEffect(() => {
+    if (!romLoaded || !currentRomId) {
+      setSlotThumbnails({});
+      return;
+    }
+    let cancelled = false;
+    void getStateThumbnailsForRom(currentRomId).then((thumbs) => {
+      if (!cancelled) setSlotThumbnails(thumbs);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [romLoaded, currentRomId]);
 
   // Apply saved cheats for a ROM
   const applySavedCheatsForRom = useCallback(
@@ -358,6 +415,7 @@ export function useMgbaCore({
 
           const success = core.loadGame(romPath);
           if (success) {
+            currentFileNameRef.current = file.name;
             setCurrentRomPath(romPath);
             setRomLoaded(true);
             setIsRunning(true);
@@ -365,6 +423,14 @@ export function useMgbaCore({
             setRomName(file.name.replace(/\.[^.]+$/, ''));
             showStatus('');
             void applySavedCheatsForRom(core, romPath);
+
+            // Guardar automáticamente en la biblioteca local IndexedDB
+            void saveRomToLibrary(file).then((saved) => {
+              if (saved) {
+                currentLibraryIdRef.current = saved.id;
+                void refreshRecentRoms();
+              }
+            });
 
             setTimeout(() => {
               onCanvasFocusRequested();
@@ -381,56 +447,51 @@ export function useMgbaCore({
         }
       });
     },
-    [isIsolated, emulator, initEmulator, romLoaded, applySavedCheatsForRom, onCanvasFocusRequested, showStatus]
+    [
+      isIsolated,
+      emulator,
+      initEmulator,
+      romLoaded,
+      applySavedCheatsForRom,
+      refreshRecentRoms,
+      onCanvasFocusRequested,
+      showStatus,
+    ]
   );
 
-  // Load built-in Homebrew Demo ROM
-  const loadDemoRom = useCallback(async () => {
-    if (!isIsolated) return;
-
-    let core = emulator;
-    if (!core) {
-      core = await initEmulator();
-      if (!core) return;
-    }
-
-    try {
-      showStatus('Cargando Demo Homebrew...');
-      if (romLoaded) {
-        try {
-          core.quitGame();
-        } catch {
-          // Ignore if no active game
+  // Launch a game from IndexedDB Recent Library
+  const launchRecentRom = useCallback(
+    async (id: string) => {
+      if (!isIsolated || isLoadingLibraryRom) return;
+      try {
+        setIsLoadingLibraryRom(true);
+        const file = await getRecentRomFile(id);
+        if (!file) {
+          showStatus('No se encontró el archivo de este juego en la biblioteca.', 3500);
+          await refreshRecentRoms();
+          return;
         }
+        currentLibraryIdRef.current = id;
+        await processRomFile(file);
+      } finally {
+        setIsLoadingLibraryRom(false);
       }
+    },
+    [isIsolated, isLoadingLibraryRom, processRomFile, refreshRecentRoms, showStatus]
+  );
 
-      const demoBytes = generateHomebrewDemoRom();
-      const paths = core.filePaths();
-      const demoPath = `${paths.gamePath}/mgba_homebrew_demo.gb`;
-
-      core.FS.writeFile(demoPath, demoBytes);
-      const success = core.loadGame(demoPath);
-
-      if (success) {
-        setCurrentRomPath(demoPath);
-        setRomLoaded(true);
-        setIsRunning(true);
-        setIsPaused(false);
-        setRomName('Demo Homebrew (GB)');
-        showStatus('Demo Homebrew lista. Usa la dirección y botones A/B.', 3500);
-        void applySavedCheatsForRom(core, demoPath);
-
-        setTimeout(() => {
-          onCanvasFocusRequested();
-        }, 250);
-      } else {
-        showStatus('No se pudo iniciar la demo.', 3500);
+  // Remove a game from IndexedDB Recent Library
+  const removeRecentRom = useCallback(
+    async (id: string) => {
+      await deleteRecentRom(id);
+      if (currentLibraryIdRef.current === id) {
+        currentLibraryIdRef.current = null;
       }
-    } catch (err) {
-      console.error('Error al cargar la demo:', err);
-      showStatus('Error al cargar la demo: ' + String(err), 4000);
-    }
-  }, [isIsolated, emulator, initEmulator, romLoaded, applySavedCheatsForRom, onCanvasFocusRequested, showStatus]);
+      await refreshRecentRoms();
+      showStatus('Juego eliminado de Recientes.', 2200);
+    },
+    [refreshRecentRoms, showStatus]
+  );
 
   // Toggle Pause
   const togglePause = useCallback(() => {
@@ -440,11 +501,12 @@ export function useMgbaCore({
       setIsPaused(false);
       showStatus('Juego reanudado.', 2000);
     } else {
+      void updateCurrentRomCover();
       emulator.pauseGame();
       setIsPaused(true);
       showStatus('Emulación pausada.', 2000);
     }
-  }, [emulator, romLoaded, isPaused, showStatus]);
+  }, [emulator, romLoaded, isPaused, showStatus, updateCurrentRomCover]);
 
   // Cold Boot Reset
   const resetGame = useCallback(async () => {
@@ -610,6 +672,7 @@ export function useMgbaCore({
       if (!emulator || !romLoaded) return;
       try {
         showStatus(`Guardando estado en ranura ${slot}...`);
+        const thumbnailPromise = captureEmulatorThumbnail(canvasRef.current, emulator, 160, 106);
         const success = emulator.saveState(slot);
         if (success) {
           await emulator.FSSync();
@@ -619,6 +682,14 @@ export function useMgbaCore({
             second: '2-digit',
           });
           localStorage.setItem(`mgba_slot_${romName}_${slot}`, timeStr);
+
+          const thumbDataUrl = await thumbnailPromise;
+          if (thumbDataUrl && currentRomId) {
+            await saveStateThumbnail(currentRomId, slot, thumbDataUrl);
+            setSlotThumbnails((prev) => ({ ...prev, [slot]: thumbDataUrl }));
+            void updateCurrentRomCover(thumbDataUrl);
+          }
+
           showStatus(`Ranura ${slot} guardada (${timeStr}).`, 2500);
           scanSaveSlots();
         } else {
@@ -629,7 +700,16 @@ export function useMgbaCore({
         showStatus(`Error al guardar estado: ${String(e)}`, 3500);
       }
     },
-    [emulator, romLoaded, romName, scanSaveSlots, showStatus]
+    [
+      emulator,
+      romLoaded,
+      romName,
+      currentRomId,
+      canvasRef,
+      scanSaveSlots,
+      showStatus,
+      updateCurrentRomCover,
+    ]
   );
 
   const handleLoadState = useCallback(
@@ -673,6 +753,7 @@ export function useMgbaCore({
           document.body.removeChild(a);
           URL.revokeObjectURL(url);
           showStatus('Captura descargada.', 2500);
+          void updateCurrentRomCover();
         } else {
           showStatus('No se encontró la captura en el VFS.', 3000);
         }
@@ -683,7 +764,7 @@ export function useMgbaCore({
       console.error('Error al capturar pantalla:', e);
       showStatus('Error al capturar pantalla.', 3000);
     }
-  }, [emulator, romLoaded, romName, showStatus]);
+  }, [emulator, romLoaded, romName, showStatus, updateCurrentRomCover]);
 
   return {
     emulator,
@@ -700,11 +781,15 @@ export function useMgbaCore({
     showStatus,
     availableSlots,
     slotMetadata,
+    slotThumbnails,
+    recentRoms,
+    isLoadingLibraryRom,
     cheats,
     activeCheatsCount,
     initEmulator,
     processRomFile,
-    loadDemoRom,
+    launchRecentRom,
+    removeRecentRom,
     togglePause,
     resetGame,
     downloadSaveFile,

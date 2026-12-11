@@ -18,6 +18,7 @@ interface HeaderProps {
   statusMessage: string;
   activeCheatsCount: number;
   gamepadConnected: string | null;
+  gamepadShortName: string | null;
   onInitEmulator: () => void;
   onOpenRomPicker: () => void;
   onOpenCheats: () => void;
@@ -33,6 +34,7 @@ export const Header: React.FC<HeaderProps> = ({
   statusMessage,
   activeCheatsCount,
   gamepadConnected,
+  gamepadShortName,
   onInitEmulator,
   onOpenRomPicker,
   onOpenCheats,
@@ -73,13 +75,13 @@ export const Header: React.FC<HeaderProps> = ({
 
       {/* Acciones */}
       <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap justify-end">
-        {gamepadConnected && isIsolated && (
+        {gamepadShortName && isIsolated && (
           <span
-            className="hidden md:inline-flex items-center gap-1.5 text-[11px] font-mono text-emerald-400 mr-1 max-w-[150px] truncate"
-            title={`Mando conectado: ${gamepadConnected}`}
+            className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-emerald-950/70 border border-emerald-500/35 text-[11px] font-mono text-emerald-300 max-w-[130px] sm:max-w-[160px] truncate"
+            title={`Mando físico conectado: ${gamepadConnected ?? gamepadShortName}`}
           >
-            <Gamepad2 size={13} className="shrink-0" />
-            <span className="truncate">{gamepadConnected}</span>
+            <Gamepad2 size={13} className="text-emerald-400 shrink-0" />
+            <span className="truncate">{gamepadShortName}</span>
           </span>
         )}
 
