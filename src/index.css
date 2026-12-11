@@ -1,17 +1,25 @@
 @import "tailwindcss";
 
+html,
 body {
-  background-color: #121212;
-  color: #fff;
+  background-color: #0d0f12;
+  color: #f3f4f6;
   font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
   margin: 0;
   overflow-x: hidden;
+  overscroll-behavior: none;
   user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+input,
+textarea {
+  user-select: text;
 }
 
 canvas {
   image-rendering: pixelated; /* Para máxima fidelidad retro */
   image-rendering: crisp-edges;
   outline: none;
-  touch-action: none; /* Prevents scrolling on mobile swipe */
+  touch-action: none; /* Evita scroll o zoom accidental al deslizar en móvil */
 }

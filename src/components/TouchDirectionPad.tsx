@@ -7,6 +7,7 @@ interface TouchDirectionPadProps {
   mode: DirectionPadMode;
   onPress: (direction: DirectionKey) => void;
   onUnpress: (direction: DirectionKey) => void;
+  onHaptic?: () => void;
   sizeClassName?: string;
 }
 
@@ -63,14 +64,15 @@ export const TouchDirectionPad: React.FC<TouchDirectionPadProps> = ({
   mode,
   onPress,
   onUnpress,
+  onHaptic,
   sizeClassName = 'w-[132px] h-[132px] xs:w-[140px] xs:h-[140px] sm:w-[148px] sm:h-[148px]',
 }) => {
   const padRef = useRef<HTMLDivElement>(null);
   const activePointerIdRef = useRef<number | null>(null);
   const pressedDirsRef = useRef<DirectionState>({ ...EMPTY_DIRS });
-  const callbacksRef = useRef({ onPress, onUnpress });
+  const callbacksRef = useRef({ onPress, onUnpress, onHaptic });
 
-  callbacksRef.current = { onPress, onUnpress };
+  callbacksRef.current = { onPress, onUnpress, onHaptic };
 
   const [isActive, setIsActive] = useState(false);
   const [knobOffset, setKnobOffset] = useState({ x: 0, y: 0 });
@@ -80,16 +82,22 @@ export const TouchDirectionPad: React.FC<TouchDirectionPadProps> = ({
   const syncDirectionState = useCallback((nextDirs: DirectionState) => {
     const prev = pressedDirsRef.current;
     let changed = false;
+    let engagedNewDirection = false;
 
     for (const dir of ALL_DIRS) {
       if (nextDirs[dir] !== prev[dir]) {
         changed = true;
         if (nextDirs[dir]) {
+          engagedNewDirection = true;
           callbacksRef.current.onPress(dir);
         } else {
           callbacksRef.current.onUnpress(dir);
         }
       }
+    }
+
+    if (engagedNewDirection) {
+      callbacksRef.current.onHaptic?.();
     }
 
     if (changed) {
