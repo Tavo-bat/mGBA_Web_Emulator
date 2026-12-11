@@ -606,7 +606,10 @@ export function App() {
               onToggleDirectionPadMode={display.toggleDirectionPadMode}
               onToggleTouchControls={handleToggleTouchControls}
               onToggleFullscreen={toggleFullscreen}
-              onOpenMobileOptions={() => setShowMobileOptions(true)}
+              onOpenMobileOptions={() => {
+                void core.captureCoverThumbnail();
+                setShowMobileOptions(true);
+              }}
               onOpenCheats={() => setShowCheatsModal(true)}
               onDirectionPress={handleDirectionPress}
               onDirectionUnpress={handleDirectionUnpress}
@@ -676,7 +679,7 @@ export function App() {
             {/* CAJÓN DESLIZABLE DE OPCIONES (móvil, tablet y pantalla completa) */}
             {showMobileOptions && core.romLoaded && (
               <div
-                className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+                className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 [@media(orientation:landscape)_and_(max-height:560px)]:p-2"
                 onClick={(e) => {
                   if (e.target === e.currentTarget) setShowMobileOptions(false);
                 }}
@@ -685,9 +688,9 @@ export function App() {
                   role="dialog"
                   aria-modal="true"
                   aria-label="Opciones del emulador"
-                  className="w-full max-w-lg max-h-[86dvh] bg-[#12151c] border-t sm:border border-gray-800 rounded-t-3xl sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden pb-[env(safe-area-inset-bottom)]"
+                  className="w-full max-w-lg max-h-[86dvh] [@media(orientation:landscape)_and_(max-height:560px)]:max-h-[94dvh] bg-[#12151c] border-t sm:border border-gray-800 rounded-t-3xl sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden pb-[env(safe-area-inset-bottom)]"
                 >
-                  <div className="flex flex-col items-center pt-2.5 pb-2 px-4 border-b border-gray-800/80 shrink-0">
+                  <div className="flex flex-col items-center pt-2.5 pb-2 px-4 [@media(orientation:landscape)_and_(max-height:560px)]:py-1.5 [@media(orientation:landscape)_and_(max-height:560px)]:px-3 border-b border-gray-800/80 shrink-0">
                     <div className="w-10 h-1 rounded-full bg-gray-700 mb-2.5 sm:hidden" />
                     <div className="w-full flex items-center justify-between">
                       <div className="flex items-center gap-2">
@@ -697,14 +700,14 @@ export function App() {
                       <button
                         type="button"
                         onClick={() => setShowMobileOptions(false)}
-                        className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-gray-800 cursor-pointer"
+                        className="p-1.5 [@media(orientation:landscape)_and_(max-height:560px)]:p-1 rounded-lg text-gray-400 hover:text-white hover:bg-gray-800 cursor-pointer"
                         aria-label="Cerrar opciones"
                       >
                         <X size={18} />
                       </button>
                     </div>
                   </div>
-                  <div className="overflow-y-auto p-3.5">
+                  <div className="overflow-y-auto p-3.5 [@media(orientation:landscape)_and_(max-height:560px)]:p-2">
                     {renderControlPanel(viewportMetrics.isSmallWidth || isTouchOrMobile)}
                   </div>
                 </div>

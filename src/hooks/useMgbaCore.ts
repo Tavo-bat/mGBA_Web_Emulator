@@ -109,8 +109,10 @@ export function useMgbaCore({
       const targetId = currentLibraryIdRef.current || currentFileNameRef.current;
       if (!targetId) return;
 
+      // Reject dark/black boot or credit screens when updating library cover art
       const dataUrl =
-        providedDataUrl ?? (await captureEmulatorThumbnail(canvasRef.current, emulator));
+        providedDataUrl ??
+        (await captureEmulatorThumbnail(canvasRef.current, emulator, 160, 106, true));
       if (!dataUrl) return;
 
       const updated = await updateRomLibraryThumbnail(targetId, dataUrl);
@@ -120,6 +122,17 @@ export function useMgbaCore({
     },
     [canvasRef, emulator, refreshRecentRoms]
   );
+
+  // Capture a real gameplay cover thumbnail after ~12s of active play
+  useEffect(() => {
+    if (!emulator || !romLoaded || !isRunning || isPaused) return;
+
+    const timer = setTimeout(() => {
+      void updateCurrentRomCover();
+    }, 12000);
+
+    return () => clearTimeout(timer);
+  }, [emulator, romLoaded, isRunning, isPaused, currentRomPath, updateCurrentRomCover]);
 
   // Cleanup timer and WASM core on unmount
   useEffect(() => {
@@ -400,6 +413,7 @@ export function useMgbaCore({
       showStatus(`Cargando ${file.name}...`);
 
       if (romLoaded) {
+        await updateCurrentRomCover();
         try {
           core.quitGame();
         } catch (e) {
@@ -454,6 +468,7 @@ export function useMgbaCore({
       romLoaded,
       applySavedCheatsForRom,
       refreshRecentRoms,
+      updateCurrentRomCover,
       onCanvasFocusRequested,
       showStatus,
     ]
@@ -687,7 +702,8 @@ export function useMgbaCore({
           if (thumbDataUrl && currentRomId) {
             await saveStateThumbnail(currentRomId, slot, thumbDataUrl);
             setSlotThumbnails((prev) => ({ ...prev, [slot]: thumbDataUrl }));
-            void updateCurrentRomCover(thumbDataUrl);
+            // Also refresh library cover only if the current scene passes brightness check
+            void updateCurrentRomCover();
           }
 
           showStatus(`Ranura ${slot} guardada (${timeStr}).`, 2500);
@@ -798,6 +814,7 @@ export function useMgbaCore({
     handleSaveState,
     handleLoadState,
     captureScreenshot,
+    captureCoverThumbnail: updateCurrentRomCover,
     handleAddCheat,
     handleUpdateCheat,
     handleToggleCheat,

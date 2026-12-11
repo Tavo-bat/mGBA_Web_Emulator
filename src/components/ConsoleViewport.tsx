@@ -1,4 +1,4 @@
-import React, { useState, type RefObject } from 'react';
+import React, { useState, useEffect, useRef, useCallback, type RefObject } from 'react';
 import {
   Power,
   Upload,
@@ -18,6 +18,7 @@ import {
   Check,
   ShieldAlert,
   Wand2,
+  ChevronDown,
 } from 'lucide-react';
 import type { IsolationState, PointerButtonBindings } from '../types/emulator';
 import type { DirectionKey, DirectionPadMode } from './TouchDirectionPad';
@@ -121,8 +122,57 @@ export const ConsoleViewport: React.FC<ConsoleViewportProps> = ({
   bindFastForwardPointer,
 }) => {
   const [copiedLink, setCopiedLink] = useState(false);
+  const [isFloatingBarVisible, setIsFloatingBarVisible] = useState(true);
+  const floatingBarTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isIsolated = isolationState === 'isolated';
   const useHandheldOverlayLayout = romLoaded && isLandscapeHandheld;
+
+  const scheduleFloatingBarHide = useCallback(() => {
+    if (floatingBarTimerRef.current) {
+      clearTimeout(floatingBarTimerRef.current);
+      floatingBarTimerRef.current = null;
+    }
+    if (!useHandheldOverlayLayout || isAnyModalOpen || isPaused) return;
+    floatingBarTimerRef.current = setTimeout(() => {
+      setIsFloatingBarVisible(false);
+      floatingBarTimerRef.current = null;
+    }, 3000);
+  }, [useHandheldOverlayLayout, isAnyModalOpen, isPaused]);
+
+  const revealFloatingBar = useCallback(() => {
+    setIsFloatingBarVisible(true);
+    scheduleFloatingBarHide();
+  }, [scheduleFloatingBarHide]);
+
+  useEffect(() => {
+    if (!useHandheldOverlayLayout) {
+      setIsFloatingBarVisible(true);
+      if (floatingBarTimerRef.current) {
+        clearTimeout(floatingBarTimerRef.current);
+        floatingBarTimerRef.current = null;
+      }
+      return;
+    }
+
+    if (isAnyModalOpen || isPaused) {
+      if (floatingBarTimerRef.current) {
+        clearTimeout(floatingBarTimerRef.current);
+        floatingBarTimerRef.current = null;
+      }
+      return;
+    }
+
+    if (isFloatingBarVisible) {
+      scheduleFloatingBarHide();
+    }
+
+    return () => {
+      if (floatingBarTimerRef.current) {
+        clearTimeout(floatingBarTimerRef.current);
+        floatingBarTimerRef.current = null;
+      }
+    };
+  }, [useHandheldOverlayLayout, isAnyModalOpen, isPaused, isFloatingBarVisible, scheduleFloatingBarHide]);
 
   const handleCopyUrl = async () => {
     try {
@@ -181,16 +231,33 @@ export const ConsoleViewport: React.FC<ConsoleViewportProps> = ({
                 : 'w-full relative flex flex-col items-center rounded-2xl bg-[#161920] border border-gray-800/90 p-2 sm:p-4 shadow-2xl shadow-purple-950/15 focus-within:ring-2 focus-within:ring-purple-500/40 shrink-0'
           }
         >
-          {/* Barra superior de la pantalla (píldora flotante ultracompacta en modo horizontal portátil) */}
-          <div
-            className={
-              useHandheldOverlayLayout
-                ? 'absolute top-1.5 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-gray-950/75 border border-white/15 backdrop-blur-md shadow-xl font-mono text-[10px] text-gray-300 max-w-[92vw]'
-                : `w-full flex items-center justify-between gap-2 border-b border-gray-800/60 font-mono text-xs text-gray-500 ${
-                    isFullscreen ? 'pb-1.5 mb-1.5 max-w-5xl' : 'pb-2 mb-2'
-                  }`
-            }
-          >
+          {/* Pestaña discreta en modo horizontal cuando la barra flotante se oculta automáticamente */}
+          {useHandheldOverlayLayout && !isFloatingBarVisible && (
+            <button
+              type="button"
+              onClick={revealFloatingBar}
+              onPointerDown={revealFloatingBar}
+              aria-label="Mostrar barra de controles"
+              title="Mostrar barra superior"
+              className="absolute top-0 left-1/2 -translate-x-1/2 z-40 px-4 py-1 rounded-b-xl bg-gray-950/55 hover:bg-gray-900/80 border-x border-b border-white/15 backdrop-blur-sm text-gray-300/90 hover:text-white flex items-center justify-center gap-1 transition-all cursor-pointer shadow-md"
+            >
+              <span className="w-6 h-1 rounded-full bg-white/40" />
+              <ChevronDown size={11} className="opacity-75" />
+            </button>
+          )}
+
+          {/* Barra superior de la pantalla (píldora flotante ultracompacta con auto-ocultado en horizontal) */}
+          {(!useHandheldOverlayLayout || isFloatingBarVisible) && (
+            <div
+              onPointerDown={useHandheldOverlayLayout ? scheduleFloatingBarHide : undefined}
+              className={
+                useHandheldOverlayLayout
+                  ? 'absolute top-1.5 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-gray-950/75 border border-white/15 backdrop-blur-md shadow-xl font-mono text-[10px] text-gray-300 max-w-[92vw] transition-opacity duration-200'
+                  : `w-full flex items-center justify-between gap-2 border-b border-gray-800/60 font-mono text-xs text-gray-500 ${
+                      isFullscreen ? 'pb-1.5 mb-1.5 max-w-5xl' : 'pb-2 mb-2'
+                    }`
+              }
+            >
             <div className="flex items-center gap-1.5 min-w-0">
               <span
                 className={`block w-2 h-2 rounded-full shrink-0 ${
@@ -376,6 +443,7 @@ export const ConsoleViewport: React.FC<ConsoleViewportProps> = ({
               )}
             </div>
           </div>
+          )}
 
           {/* Contenedor del Canvas 3:2 */}
           <div
@@ -567,14 +635,14 @@ export const ConsoleViewport: React.FC<ConsoleViewportProps> = ({
 
             {/* ESTADO INICIAL ÚNICO Y LIMPIO: CARGAR ROM */}
             {isIsolated && emulatorReady && !romLoaded && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center p-4 sm:p-6 text-center bg-[#101218] z-10 overflow-y-auto">
-                <div className="p-5 sm:p-6 border border-dashed border-gray-700/90 rounded-2xl bg-gray-900/40 flex flex-col items-center max-w-md w-full gap-3">
-                  <Upload className="w-9 h-9 text-purple-400" />
+              <div className="absolute inset-0 flex flex-col items-center justify-center p-3 sm:p-6 text-center bg-[#101218] z-10 overflow-hidden">
+                <div className="p-4 sm:p-6 border border-dashed border-gray-700/90 rounded-2xl bg-gray-900/40 flex flex-col items-center max-w-md w-full gap-2.5 sm:gap-3">
+                  <Upload className="w-8 h-8 sm:w-9 sm:h-9 text-purple-400 shrink-0" />
                   <div>
-                    <h2 className="text-base sm:text-lg font-bold text-white">
+                    <h2 className="text-sm sm:text-lg font-bold text-white leading-tight">
                       Carga un juego para empezar
                     </h2>
-                    <p className="text-xs text-gray-400 mt-1 leading-relaxed">
+                    <p className="text-[11px] sm:text-xs text-gray-400 mt-1 leading-snug">
                       Arrastra tu archivo aquí o selecciónalo desde tu dispositivo.
                     </p>
                   </div>
@@ -582,13 +650,13 @@ export const ConsoleViewport: React.FC<ConsoleViewportProps> = ({
                   <button
                     type="button"
                     onClick={onOpenRomPicker}
-                    className="w-full sm:w-auto px-6 py-2.5 bg-purple-600 hover:bg-purple-500 text-white rounded-xl font-bold text-xs sm:text-sm transition-colors shadow-md shadow-purple-950/40 cursor-pointer flex items-center justify-center gap-2 active:scale-95"
+                    className="w-full sm:w-auto px-5 sm:px-6 py-2 sm:py-2.5 bg-purple-600 hover:bg-purple-500 text-white rounded-xl font-bold text-xs sm:text-sm transition-colors shadow-md shadow-purple-950/40 cursor-pointer flex items-center justify-center gap-2 active:scale-95"
                   >
                     <Upload size={15} />
                     <span>Cargar ROM Local</span>
                   </button>
 
-                  <p className="text-[11px] font-mono text-gray-500">
+                  <p className="text-[10px] sm:text-[11px] font-mono text-gray-500 leading-tight">
                     ROMs: .gba · .gbc · .gb · .zip &nbsp;|&nbsp; Parches: .ips · .bps · .ups
                   </p>
                 </div>

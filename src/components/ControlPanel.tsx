@@ -142,7 +142,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
       <div
         role="tablist"
         aria-label="Opciones del emulador"
-        className="grid grid-cols-3 gap-1 p-1.5 bg-[#101319] border-b border-gray-800/80"
+        className="grid grid-cols-3 gap-1 p-1.5 [@media(orientation:landscape)_and_(max-height:560px)]:p-1 bg-[#101319] border-b border-gray-800/80"
       >
         {TABS.map((tab) => {
           const Icon = tab.icon;
@@ -154,7 +154,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
               role="tab"
               aria-selected={isActive}
               onClick={() => setActiveTab(tab.id)}
-              className={`py-2 px-2 rounded-xl text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+              className={`py-2 [@media(orientation:landscape)_and_(max-height:560px)]:py-1.5 px-2 rounded-xl text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                 isActive
                   ? 'bg-purple-600 text-white shadow-sm shadow-purple-950/50'
                   : 'text-gray-400 hover:text-gray-200 hover:bg-gray-800/50'
@@ -168,7 +168,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
       </div>
 
       {/* Contenido de la pestaña activa */}
-      <div className="p-4 flex flex-col gap-4">
+      <div className="p-4 [@media(orientation:landscape)_and_(max-height:560px)]:p-2.5 flex flex-col gap-4 [@media(orientation:landscape)_and_(max-height:560px)]:gap-2.5">
         {activeTab === 'emulation' && (
           <>
             {/* Pausar y Reiniciar */}

@@ -339,31 +339,51 @@ function encodeOffscreenThumbnail(canvas: HTMLCanvasElement): string | null {
   }
 }
 
-function isCanvasFrameMostlyEmpty(ctx: CanvasRenderingContext2D, w: number, h: number): boolean {
+function computeFrameLuminanceStats(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number
+): { avgLuma: number; litRatio: number } {
   try {
     const data = ctx.getImageData(0, 0, w, h).data;
-    let nonZero = 0;
-    // Sample every 16th pixel for speed
-    for (let i = 0; i < data.length; i += 64) {
-      const r = data[i];
-      const g = data[i + 1];
-      const b = data[i + 2];
+    let totalLuma = 0;
+    let litPixels = 0;
+    let sampled = 0;
+    // Sample every 4th pixel for fast and accurate scene brightness estimation
+    for (let i = 0; i < data.length; i += 16) {
       const a = data[i + 3];
-      if (a > 10 && (r > 6 || g > 6 || b > 6)) {
-        nonZero++;
-        if (nonZero >= 6) return false;
-      }
+      const luma = a < 10 ? 0 : 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+      totalLuma += luma;
+      if (luma >= 28) litPixels++;
+      sampled++;
     }
-    return true;
+    if (sampled === 0) return { avgLuma: 0, litRatio: 0 };
+    return {
+      avgLuma: totalLuma / sampled,
+      litRatio: litPixels / sampled,
+    };
   } catch {
-    return false;
+    return { avgLuma: 255, litRatio: 1 };
   }
+}
+
+function isStatsAcceptable(
+  stats: { avgLuma: number; litRatio: number },
+  rejectDarkFrames: boolean
+): boolean {
+  if (rejectDarkFrames) {
+    // Reject black loading/credit screens: require meaningful average brightness & lit area
+    return stats.avgLuma >= 18 && stats.litRatio >= 0.08;
+  }
+  // For save-state previews, only reject completely empty/cleared WebGL frames
+  return stats.avgLuma >= 4 || stats.litRatio >= 0.01;
 }
 
 function drawBlobToThumbnail(
   blob: Blob,
   targetWidth: number,
-  targetHeight: number
+  targetHeight: number,
+  rejectDarkFrames: boolean
 ): Promise<string | null> {
   return new Promise((resolve) => {
     const url = URL.createObjectURL(blob);
@@ -373,13 +393,18 @@ function drawBlobToThumbnail(
         const off = document.createElement('canvas');
         off.width = targetWidth;
         off.height = targetHeight;
-        const ctx = off.getContext('2d');
+        const ctx = off.getContext('2d', { willReadFrequently: true });
         if (!ctx) {
           resolve(null);
         } else {
           ctx.imageSmoothingEnabled = true;
           ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
-          resolve(encodeOffscreenThumbnail(off));
+          const stats = computeFrameLuminanceStats(ctx, targetWidth, targetHeight);
+          if (!isStatsAcceptable(stats, rejectDarkFrames)) {
+            resolve(null);
+          } else {
+            resolve(encodeOffscreenThumbnail(off));
+          }
         }
       } catch {
         resolve(null);
@@ -399,13 +424,17 @@ function drawBlobToThumbnail(
  * Captura una miniatura ligera (~160×106 px WebP/JPEG) del juego actual.
  * Primero intenta capturar directo del <canvas>; si el contexto WebGL ya limpió el buffer,
  * usa un respaldo nativo con emulator.screenshot() y borra el archivo temporal del VFS.
+ * Cuando `rejectDarkFrames` es true, descarta frames casi negros (ej. pantallas de carga o créditos).
  */
 export async function captureEmulatorThumbnail(
   canvas: HTMLCanvasElement | null,
   emulator: mGBAEmulator | null,
   targetWidth = 160,
-  targetHeight = 106
+  targetHeight = 106,
+  rejectDarkFrames = false
 ): Promise<string | null> {
+  let canvasWasCleared = false;
+
   if (canvas && canvas.width > 0 && canvas.height > 0) {
     try {
       const off = document.createElement('canvas');
@@ -415,17 +444,27 @@ export async function captureEmulatorThumbnail(
       if (ctx) {
         ctx.imageSmoothingEnabled = true;
         ctx.drawImage(canvas, 0, 0, targetWidth, targetHeight);
-        if (!isCanvasFrameMostlyEmpty(ctx, targetWidth, targetHeight)) {
+        const stats = computeFrameLuminanceStats(ctx, targetWidth, targetHeight);
+
+        if (stats.avgLuma < 2 && stats.litRatio < 0.005) {
+          // Probably an uncleared/swapped WebGL buffer — try native screenshot fallback
+          canvasWasCleared = true;
+        } else if (isStatsAcceptable(stats, rejectDarkFrames)) {
           const encoded = encodeOffscreenThumbnail(off);
           if (encoded) return encoded;
+        } else {
+          // Frame is genuinely too dark (boot/fade/credits screen): skip cover update
+          return null;
         }
       }
     } catch {
-      // Fallback to native mGBA screenshot below
+      canvasWasCleared = true;
     }
+  } else {
+    canvasWasCleared = true;
   }
 
-  if (emulator) {
+  if (canvasWasCleared && emulator) {
     try {
       const tempName = `__thumb_${Date.now()}.png`;
       const ok = emulator.screenshot(tempName);
@@ -440,7 +479,7 @@ export async function captureEmulatorThumbnail(
             // Non-critical temp file cleanup
           }
           const blob = new Blob([bytes], { type: 'image/png' });
-          return await drawBlobToThumbnail(blob, targetWidth, targetHeight);
+          return await drawBlobToThumbnail(blob, targetWidth, targetHeight, rejectDarkFrames);
         }
       }
     } catch {

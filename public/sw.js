@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mgba-web-v1';
+const CACHE_NAME = 'mgba-web-v2';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -6,6 +6,7 @@ const APP_SHELL = [
   '/icon.svg',
   '/pwa-192x192.png',
   '/pwa-512x512.png',
+  '/pwa-maskable-512x512.png',
 ];
 
 function withIsolationHeaders(response) {
